@@ -1,0 +1,36 @@
+name: CI
+
+# Runs the analyzer and every test on pull requests and on main.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+
+      # poppler-utils gives pdftotext, which the PDF layout tests use
+      # (they skip their text checks without it).
+      - name: Install test tools
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test

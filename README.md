@@ -1,0 +1,256 @@
+# Monthtally
+
+Log your hours through the month; at the end of it, Monthtally makes the
+Excel timesheet and the PDF invoice from the same hours and files both in
+Proton Drive. A desktop app for Linux, macOS and Windows.
+
+![Timesheet for November 2026](docs/screenshots/timesheet.png)
+
+- **Excel timesheet** (`Timesheet_November_2026.xlsx`): one sheet with
+  Project, Date, User, Activity, Comment and Hours, one row per entry, and
+  the total hours under Hours.
+- **PDF invoice** (`INV-000040.pdf`): TAX INVOICE, your address, Invoice
+  Date, Terms (Net 15) and Due Date, Bill To, the subject "Software
+  Development work done for November 2026", one line of all hours × rate,
+  Sub Total, Total, Balance Due and the signature block.
+- **Proton Drive**: uploads both with Proton's official `proton-drive`
+  command-line tool. The Proton copy is your archive.
+
+Everything stays on your computer: one data file, no server, no account
+other than your Proton one.
+
+| | |
+|---|---|
+| ![Adding hours](docs/screenshots/add-hours.png) | ![Making the invoice](docs/screenshots/make-invoice.png) |
+| ![Invoices](docs/screenshots/invoices.png) | ![A client and its projects](docs/screenshots/client.png) |
+| ![The PDF invoice](docs/screenshots/invoice-pdf.png) | ![The Excel timesheet](docs/screenshots/timesheet-xlsx.png) |
+
+The screenshots use made-up sample data.
+
+## Contents
+
+- [Build and run](#build-and-run)
+- [First-time setup](#first-time-setup)
+- [Each month](#each-month)
+- [Keeping records](#keeping-records)
+- [Where your data is](#where-your-data-is)
+- [Proton Drive CLI](#proton-drive-cli)
+- [Tests](#tests)
+- [CI and releases](#ci-and-releases)
+- [Code layout](#code-layout)
+
+## Build and run
+
+You need Flutter 3.50 or newer (stable). On Arch Linux, the Linux desktop
+build also needs `clang cmake ninja pkgconf gtk3`.
+
+```fish
+flutter pub get
+flutter run -d linux            # or: -d macos, -d windows
+flutter build linux --release   # app in build/linux/x64/release/bundle/
+```
+
+Desktop apps are built on the system they run on: build the macOS app on a
+Mac and the Windows app on Windows, or let the release workflow build all
+three (see CI and releases). On macOS the app is not sandboxed (see
+`macos/Runner/*.entitlements`), because it runs `proton-drive` and writes to
+the folder you choose.
+
+## First-time setup
+
+1. **Settings > Your details**: your name and address (printed top right
+   on the invoice). Email, phone, tax ID and payment details are optional and
+   only printed when filled in.
+2. **Settings > Invoices**: set **Next number** to `40` so numbering carries
+   on from INV-000039. Prefix `INV-` and 6 digits are the defaults. Payment
+   terms default to 15 days (Net 15).
+3. **Settings > Signature**: choose a PNG or JPEG of your signature. Leave it
+   empty for no signature image. A transparent PNG looks best.
+4. **Settings > Timesheet**: the name for the User column (empty means your
+   name from step 1) and your activities (default: Development, Support,
+   Meeting).
+5. **Clients**: add who you bill (the Bill To block): name, address,
+   currency `INR`, hourly rate and the line item (default "Software
+   Development"). Under **Projects**, add the projects you log hours against
+   (e.g. Smartflower, DTW, Acevin). You can rename or remove them later:
+   renaming also renames the hours already logged under that project, and
+   removing one only takes it out of the suggestions. The invoice is always
+   one line for all projects. Tax % stays 0 unless you charge GST; a tax line
+   only appears when it isn't 0.
+6. **Proton Drive**: download `proton-drive` from
+   <https://proton.me/download/drive/cli/index.html>, make it executable
+   (`chmod +x proton-drive`) and put it on your PATH, or enter its full path in
+   **Settings > Proton Drive**. Then press **Check connection**, and **Sign
+   in** if asked: your browser opens Proton's own sign-in page, and the
+   session is kept in your system keychain (libsecret on Linux, Keychain on
+   macOS, Credential Manager on Windows). The app never sees your password.
+
+## Each month
+
+1. **Timesheet** page: pick the client and month, then **Add hours** for
+   each piece of work (project, activity, comment, hours). The copy icon on a
+   row copies it to the next working day, and **Fill weekdays** adds the same
+   entry on every Monday to Friday that has no hours yet. Project and activity
+   suggest what you used before.
+2. **Make timesheet and invoice**: check the invoice number and date (today,
+   but never before the month's last day; you can change it), and the app
+   writes both files.
+3. **Upload to Proton Drive**. Both files go to
+   `/my-files/Invoices/<client>/<yyyy-MM>`, and missing folders are created.
+
+Made a mistake? Fix the hours and press **Make again**. The month keeps its
+invoice number and dates, the new files take the usual names, and the old
+ones move to `superseded/<date_time>/` in the same folder. The upload adds the
+new files as a new version in Proton Drive (the older one stays in the
+file's history).
+
+## Defaults I chose
+
+| What | Default | Where to change |
+|---|---|---|
+| Invoice number | `INV-` + 6 digits, one running count | Settings > Invoices |
+| Invoice date | today, but not before the month's last day | the Make dialog |
+| Due date | invoice date + 15 days, printed as "Net 15" | Settings > Invoices |
+| Period | one calendar month per client | |
+| Line item | "Software Development", subject "... work done for Month yyyy" | Clients |
+| Currency | INR, with Indian digit grouping (1,00,000.00) | Clients |
+| Dates on the invoice | dd/MM/yyyy | |
+| Local files | `<Documents>/Invoices/<client>/<yyyy-MM>/` | Settings > Files |
+| Proton Drive folder | `/my-files/Invoices/<client>/<yyyy-MM>` | Settings > Proton Drive |
+| Same name already in Proton Drive | keep the old file as an earlier version | Settings > Proton Drive |
+| Font | Ubuntu (bundled, so ₹ prints everywhere) | |
+
+The timesheet cells hold plain numbers and dates, not formulas, so every
+viewer shows the same total as the invoice.
+
+## Keeping records
+
+The app never deletes an invoice, a timesheet file or a past month's hours,
+and it has no automatic clean-up:
+
+- **Invoices:** every invoice stays on the Invoices page and in the data file.
+  Invoice numbers are never handed out again.
+- **Files:** making a month again moves the old PDF and Excel file to
+  `superseded/<date_time>/` instead of overwriting them.
+- **Clients:** a client with hours or invoices is archived, not deleted. It
+  leaves the timesheet and the client list (Clients > Show archived brings it
+  back), and its hours, invoices and files stay. Only a client with no hours
+  and no invoices can be deleted.
+- **Hours:** you can still edit or delete a single entry yourself; the app
+  never removes any on its own.
+
+**The Proton Drive copy is your archive.** Upload each month's files, and
+keep them in Proton Drive for as long as the tax rules require (your CA can
+say how many years). Proton keeps earlier versions of a file when you upload
+a corrected one.
+
+## Where your data is
+
+One JSON file, `monthtally_data.json`, in the app's support folder. Settings
+shows the exact path:
+
+- **Linux:** `~/.local/share/io.github.rajasjoshi.monthtally/`
+- **macOS:** `~/Library/Application Support/io.github.rajasjoshi.monthtally/`
+- **Windows:** `%APPDATA%\io.github.rajasjoshi\monthtally\`
+
+Each save writes a temporary file and renames it, and the previous version is
+kept as `monthtally_data.json.bak`. If the file can't be read, the app says
+so and won't save over it.
+
+**Moving from the old name.** Before it was called Monthtally, the app kept
+`invoice_app_data.json` in a folder named after `invoice_app` (`invoiceApp` on
+macOS). On the first start, Monthtally copies that file to the new place and
+name, says so in a banner, and leaves the old file where it was. Your invoice
+files in `Documents/Invoices` stay where they are.
+
+## Proton Drive CLI
+
+The app needs `proton-drive` **0.8.0 or newer** and was checked against
+**0.9.0** (5 Oct 2026), the latest release on Proton's download page on
+26 Dec 2026. At start-up it runs `proton-drive version`. If the program is
+missing or too old, a banner says so, with the download page; making
+invoices still works, only uploading waits. Settings > Check connection runs
+the same check, and the upload checks it too.
+
+Everything the app sends to the CLI and every piece of output it reads is in
+one file, `lib/src/upload/proton_cli_protocol.dart`, with its own tests
+(`test/proton_cli_protocol_test.dart`). When Proton changes the CLI, that is
+the file to update. The commands it uses:
+
+```
+proton-drive version
+proton-drive auth login --json
+proton-drive filesystem info <folder> --json
+proton-drive filesystem create-folder <parent> <name> --json
+proton-drive filesystem upload --json --file-conflict-strategy create-new-revision \
+    --folder-conflict-strategy merge --skip-thumbnails <xlsx> <pdf> <folder>
+```
+
+What changed in the CLI so far, from its source (github.com/ProtonDriveApps/sdk,
+`cli/`) for releases 0.7.0, 0.8.0 and 0.9.0:
+
+- **0.8.0** removed `--conflict-strategy`, the flag in Proton's June 2026
+  blog post. Uploads now use `--file-conflict-strategy` and
+  `--folder-conflict-strategy`.
+- **0.8.0** added the `version` command, which is why 0.8.0 is the minimum.
+- **Up to 0.8.0** an upload failure's `error` in the JSON summary is an
+  object (often empty); from **0.9.0** it is a message. The app reads both.
+
+Files whose content is already in Proton Drive are skipped by the CLI.
+
+The upload sits behind one small interface, `DriveUploader`
+(`lib/src/upload/uploader.dart`). When the Proton Drive SDK lets third-party
+apps sign in, an SDK class can implement it and nothing else changes.
+
+## Tests
+
+```fish
+flutter analyze
+flutter test
+```
+
+113 tests cover the money and date rules, invoice numbering, the data file,
+the Excel layout (read back cell by cell), the PDF (text checked with
+`pdftotext` when it's installed), keeping records, the controller, the main
+screens, the CLI's arguments and output (including older releases' output),
+and the Proton uploader against a fake `proton-drive` (so no account is
+needed), and the move from the app's old data folder.
+
+## CI and releases
+
+Two GitHub Actions workflows are in `.github/workflows/`:
+
+- **ci.yml** runs `flutter analyze` and `flutter test` on every pull request
+  and on pushes to `main`.
+- **release.yml** runs when you push a tag like `v1.0.0`. It checks that the
+  tag matches `version:` in `pubspec.yaml`, runs the tests, builds the app on
+  Linux, macOS and Windows, and attaches the three builds plus `SHA256SUMS` to
+  a **draft** release. Nothing is public until you press Publish on the draft.
+
+The macOS and Windows builds aren't signed, so macOS asks you to confirm the
+first launch (right-click > Open) and Windows SmartScreen shows a warning.
+
+## Code layout
+
+```
+lib/main.dart                       start-up, fonts, data file location
+lib/src/migrate.dart                copies data from the app's old name on first start
+lib/src/models.dart                 settings, clients, time entries, invoices
+lib/src/billing.dart                totals, numbering, dates, file names
+lib/src/store.dart                  JSON data file
+lib/src/app_controller.dart         make files, upload, save
+lib/src/export/timesheet_xlsx.dart  Excel timesheet
+lib/src/export/invoice_pdf.dart     PDF invoice
+lib/src/upload/uploader.dart        DriveUploader interface
+lib/src/upload/proton_cli_protocol.dart  every proton-drive argument and output format
+lib/src/upload/proton_drive_cli.dart     runs proton-drive
+.github/workflows/                  CI (tests) and release (builds on a tag)
+lib/src/ui/                         screens
+assets/fonts/                       Ubuntu font (Ubuntu Font Licence 1.0)
+docs/screenshots/                   README pictures (made-up data)
+```
+
+## Licence
+
+None: this is a private repository and all rights are reserved. The bundled
+Ubuntu font has its own licence, in `assets/fonts/UBUNTU-FONT-LICENCE.txt`.
