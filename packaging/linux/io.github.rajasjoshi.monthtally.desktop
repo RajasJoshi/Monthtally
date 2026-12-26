@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Monthtally
+GenericName=Timesheet and Invoices
+Comment=Monthly timesheet to Excel and PDF invoice, archived to Proton Drive
+Exec=monthtally
+Icon=io.github.rajasjoshi.monthtally
+Terminal=false
+Categories=Office;Finance;
+Keywords=timesheet;invoice;hours;billing;proton;
+StartupWMClass=monthtally

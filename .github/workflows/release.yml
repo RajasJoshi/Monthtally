@@ -2,8 +2,8 @@ name: Release
 
 # Push a tag like v1.0.0 (matching `version:` in pubspec.yaml). This runs
 # every test on Linux, macOS and Windows, builds and self-tests the app on
-# each, and attaches the builds, their SBOMs and SHA256SUMS to a draft
-# GitHub release. Nothing is published until you press Publish on the draft.
+# each (plus the .deb and Arch packages), and attaches the builds, their
+# SBOMs and SHA256SUMS to a draft GitHub release. Nothing is published until you press Publish on the draft.
 on:
   push:
     tags: ['v*']
@@ -63,4 +63,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "Monthtally ${{ needs.check.outputs.version }}" \
-            --notes "See CHANGELOG.md. Each build has a CycloneDX SBOM (.cdx.json); SHA256SUMS covers every file."
+            --notes "See CHANGELOG.md. Linux: tar.gz, .deb (Debian, Ubuntu) and .pkg.tar.zst (Arch). Each download has a CycloneDX SBOM (.cdx.json); SHA256SUMS covers every file."
