@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthtally/src/billing.dart';
 import 'package:monthtally/src/models.dart';
+import 'package:path/path.dart' as p;
 
 import 'helpers.dart';
 
@@ -120,9 +121,11 @@ void main() {
 
     test('same names as your earlier files, in client/month folders', () {
       final f = outputFilesFor('/out', const Period(2026, 11), sampleClient(), 'INV-000040');
-      expect(f.folder, '/out/Example-Energy-Pvt.-Ltd/2026-11');
-      expect(f.timesheet, '/out/Example-Energy-Pvt.-Ltd/2026-11/Timesheet_November_2026.xlsx');
-      expect(f.invoice, '/out/Example-Energy-Pvt.-Ltd/2026-11/INV-000040.pdf');
+      // p.join, so this also holds on Windows, where the separator is \.
+      final folder = p.join('/out', 'Example-Energy-Pvt.-Ltd', '2026-11');
+      expect(f.folder, folder);
+      expect(f.timesheet, p.join(folder, 'Timesheet_November_2026.xlsx'));
+      expect(f.invoice, p.join(folder, 'INV-000040.pdf'));
     });
 
     test('remoteFolderFor', () {
