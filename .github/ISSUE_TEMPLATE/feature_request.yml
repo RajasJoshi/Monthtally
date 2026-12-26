@@ -1,0 +1,20 @@
+name: Feature request
+description: An idea for Monthtally
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The job you're trying to get done, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+  - type: dropdown
+    id: area
+    attributes:
+      label: Part of the app
+      options: [Timesheet, Excel timesheet, PDF invoice, Clients, Proton Drive upload, Settings, Other]

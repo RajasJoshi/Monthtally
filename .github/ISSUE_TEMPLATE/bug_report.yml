@@ -1,0 +1,41 @@
+name: Bug report
+description: Something in Monthtally doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Timesheet, pick a client and month
+        2. ...
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options: [Linux, macOS, Windows]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Monthtally version
+      placeholder: 1.0.0
+  - type: input
+    id: cli
+    attributes:
+      label: proton-drive version (for upload problems)
+      description: Output of `proton-drive version`.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error messages
+      description: Leave out client names, addresses, amounts and anything from the data file.
+      render: text

@@ -1,0 +1,439 @@
+import 'dart:math';
+
+/// Plain data classes and their JSON form.
+///
+/// Everything the app keeps lives in one [AppData] object that is saved as a
+/// single JSON file (see `store.dart`).
+
+String newId() {
+  final rnd = Random.secure();
+  final stamp = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+  final tail = List.generate(6, (_) => rnd.nextInt(36).toRadixString(36)).join();
+  return '$stamp$tail';
+}
+
+/// Dates are stored without a time part, as `yyyy-MM-dd`.
+String dateToJson(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+DateTime dateFromJson(String s) {
+  final parts = s.split('-').map(int.parse).toList();
+  return DateTime(parts[0], parts[1], parts[2]);
+}
+
+DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+double _toDouble(Object? v, [double fallback = 0]) =>
+    v is num ? v.toDouble() : fallback;
+
+/// The person or business sending the invoice.
+class BusinessDetails {
+  BusinessDetails({
+    this.name = '',
+    this.address = '',
+    this.email = '',
+    this.phone = '',
+    this.taxId = '',
+    this.paymentDetails = '',
+  });
+
+  String name;
+  String address;
+  String email;
+  String phone;
+
+  /// GST, VAT or other tax registration number. Printed only when set.
+  String taxId;
+
+  /// Free text printed under "Payment details", e.g. bank name and account.
+  String paymentDetails;
+
+  Map<String, Object?> toJson() => {
+        'name': name,
+        'address': address,
+        'email': email,
+        'phone': phone,
+        'taxId': taxId,
+        'paymentDetails': paymentDetails,
+      };
+
+  factory BusinessDetails.fromJson(Map<String, Object?> j) => BusinessDetails(
+        name: j['name'] as String? ?? '',
+        address: j['address'] as String? ?? '',
+        email: j['email'] as String? ?? '',
+        phone: j['phone'] as String? ?? '',
+        taxId: j['taxId'] as String? ?? '',
+        paymentDetails: j['paymentDetails'] as String? ?? '',
+      );
+}
+
+/// Conflict strategies the Proton Drive CLI accepts for files
+/// (`filesystem upload --file-conflict-strategy`).
+const protonFileConflictStrategies = [
+  'create-new-revision',
+  'skip',
+  'rename',
+  'replace',
+];
+
+/// Activities offered when you add hours. You can type others too.
+const defaultActivities = ['Development', 'Support', 'Meeting'];
+
+class Settings {
+  Settings({
+    BusinessDetails? business,
+    this.invoiceTitle = 'TAX INVOICE',
+    this.invoicePrefix = 'INV-',
+    this.invoiceNumberDigits = 6,
+    this.nextInvoiceNumber = 1,
+    this.paymentTermsDays = 15,
+    this.defaultCurrency = 'INR',
+    this.timesheetUserName = '',
+    List<String>? activities,
+    this.signatureImagePath = '',
+    this.outputDir = '',
+    this.protonFolder = '/my-files/Invoices',
+    this.protonSubfolders = true,
+    this.protonCliPath = 'proton-drive',
+    this.protonFileConflictStrategy = 'create-new-revision',
+    this.invoiceNotes = '',
+  })  : business = business ?? BusinessDetails(),
+        activities = activities ?? List.of(defaultActivities);
+
+  BusinessDetails business;
+
+  /// Big heading at the top left of the invoice.
+  String invoiceTitle;
+
+  /// Invoice numbers look like `INV-000040`: prefix, then a running count
+  /// padded to [invoiceNumberDigits] digits.
+  String invoicePrefix;
+  int invoiceNumberDigits;
+
+  /// The number the next new invoice gets. Set it once to carry on from an
+  /// older system (e.g. 40 after INV-000039).
+  int nextInvoiceNumber;
+
+  /// Printed as "Net 15"; the due date is the invoice date plus this.
+  int paymentTermsDays;
+
+  /// Currency given to new clients (ISO 4217 code).
+  String defaultCurrency;
+
+  /// Name in the timesheet's User column. Empty means your business name.
+  String timesheetUserName;
+
+  /// Suggestions for the Activity column.
+  List<String> activities;
+
+  /// PNG or JPEG of your signature, put above "Authorized Signature".
+  /// Empty means no signature image.
+  String signatureImagePath;
+
+  /// Where files are written. Empty means `<Documents>/Invoices`.
+  String outputDir;
+
+  /// Proton Drive folder the files go to.
+  String protonFolder;
+
+  /// Put files in `<folder>/<client>/<yyyy-MM>`, locally and on Proton Drive.
+  bool protonSubfolders;
+
+  /// Name or full path of the `proton-drive` program.
+  String protonCliPath;
+
+  /// What the CLI does when a file with the same name is already there.
+  String protonFileConflictStrategy;
+
+  /// Optional note under the totals. Empty prints nothing.
+  String invoiceNotes;
+
+  String get userNameForTimesheet =>
+      timesheetUserName.trim().isNotEmpty ? timesheetUserName.trim() : business.name.trim();
+
+  Map<String, Object?> toJson() => {
+        'business': business.toJson(),
+        'invoiceTitle': invoiceTitle,
+        'invoicePrefix': invoicePrefix,
+        'invoiceNumberDigits': invoiceNumberDigits,
+        'nextInvoiceNumber': nextInvoiceNumber,
+        'paymentTermsDays': paymentTermsDays,
+        'defaultCurrency': defaultCurrency,
+        'timesheetUserName': timesheetUserName,
+        'activities': activities,
+        'signatureImagePath': signatureImagePath,
+        'outputDir': outputDir,
+        'protonFolder': protonFolder,
+        'protonSubfolders': protonSubfolders,
+        'protonCliPath': protonCliPath,
+        'protonFileConflictStrategy': protonFileConflictStrategy,
+        'invoiceNotes': invoiceNotes,
+      };
+
+  factory Settings.fromJson(Map<String, Object?> j) {
+    final strategy = j['protonFileConflictStrategy'] as String?;
+    int i(String k, int d) => (j[k] as num?)?.toInt() ?? d;
+    return Settings(
+      business: j['business'] is Map
+          ? BusinessDetails.fromJson((j['business'] as Map).cast())
+          : null,
+      invoiceTitle: j['invoiceTitle'] as String? ?? 'TAX INVOICE',
+      invoicePrefix: j['invoicePrefix'] as String? ?? 'INV-',
+      invoiceNumberDigits: i('invoiceNumberDigits', 6).clamp(1, 12),
+      nextInvoiceNumber: i('nextInvoiceNumber', 1).clamp(1, 1 << 40),
+      paymentTermsDays: i('paymentTermsDays', 15),
+      defaultCurrency: j['defaultCurrency'] as String? ?? 'INR',
+      timesheetUserName: j['timesheetUserName'] as String? ?? '',
+      activities: j['activities'] is List
+          ? (j['activities'] as List).whereType<String>().toList()
+          : null,
+      signatureImagePath: j['signatureImagePath'] as String? ?? '',
+      outputDir: j['outputDir'] as String? ?? '',
+      protonFolder: j['protonFolder'] as String? ?? '/my-files/Invoices',
+      protonSubfolders: j['protonSubfolders'] as bool? ?? true,
+      protonCliPath: j['protonCliPath'] as String? ?? 'proton-drive',
+      protonFileConflictStrategy:
+          protonFileConflictStrategies.contains(strategy)
+              ? strategy!
+              : 'create-new-revision',
+      invoiceNotes: j['invoiceNotes'] as String? ?? '',
+    );
+  }
+}
+
+class Client {
+  Client({
+    String? id,
+    required this.name,
+    this.address = '',
+    this.email = '',
+    this.currency = 'INR',
+    this.hourlyRate = 0,
+    this.taxLabel = '',
+    this.taxRatePercent = 0,
+    this.reference = '',
+    this.itemName = 'Software Development',
+    List<String>? projects,
+    this.archived = false,
+  })  : id = id ?? newId(),
+        projects = projects ?? [];
+
+  final String id;
+  String name;
+  String address;
+  String email;
+
+  /// ISO 4217 code, e.g. INR, GBP, EUR, USD.
+  String currency;
+  double hourlyRate;
+
+  /// e.g. "GST" or "VAT". No tax line is printed when the rate is 0.
+  String taxLabel;
+  double taxRatePercent;
+
+  /// Purchase order or contract reference, printed on the invoice if set.
+  String reference;
+
+  /// The invoice's one line item, e.g. "Software Development". The subject
+  /// reads "`<item>` work done for `<Month yyyy>`".
+  String itemName;
+
+  /// Projects you log hours against for this client (Project column).
+  List<String> projects;
+
+  /// Hidden from the timesheet and client list, but kept with all its hours
+  /// and invoices. A client with records is archived, never deleted.
+  bool archived;
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'name': name,
+        'address': address,
+        'email': email,
+        'currency': currency,
+        'hourlyRate': hourlyRate,
+        'taxLabel': taxLabel,
+        'taxRatePercent': taxRatePercent,
+        'reference': reference,
+        'itemName': itemName,
+        'projects': projects,
+        'archived': archived,
+      };
+
+  factory Client.fromJson(Map<String, Object?> j) => Client(
+        id: j['id'] as String,
+        name: j['name'] as String? ?? '',
+        address: j['address'] as String? ?? '',
+        email: j['email'] as String? ?? '',
+        currency: j['currency'] as String? ?? 'INR',
+        hourlyRate: _toDouble(j['hourlyRate']),
+        taxLabel: j['taxLabel'] as String? ?? '',
+        taxRatePercent: _toDouble(j['taxRatePercent']),
+        reference: j['reference'] as String? ?? '',
+        itemName: j['itemName'] as String? ?? 'Software Development',
+        projects: j['projects'] is List
+            ? (j['projects'] as List).whereType<String>().toList()
+            : null,
+        archived: j['archived'] as bool? ?? false,
+      );
+}
+
+class TimeEntry {
+  TimeEntry({
+    String? id,
+    required this.clientId,
+    required DateTime date,
+    required this.hours,
+    this.description = '',
+    this.project = '',
+    this.activity = '',
+  })  : id = id ?? newId(),
+        date = dateOnly(date);
+
+  final String id;
+  String clientId;
+  DateTime date;
+  double hours;
+
+  /// The timesheet's Comment column.
+  String description;
+  String project;
+  String activity;
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'clientId': clientId,
+        'date': dateToJson(date),
+        'hours': hours,
+        'description': description,
+        'project': project,
+        'activity': activity,
+      };
+
+  factory TimeEntry.fromJson(Map<String, Object?> j) => TimeEntry(
+        id: j['id'] as String,
+        clientId: j['clientId'] as String,
+        date: dateFromJson(j['date'] as String),
+        hours: _toDouble(j['hours']),
+        description: j['description'] as String? ?? '',
+        project: j['project'] as String? ?? '',
+        activity: j['activity'] as String? ?? '',
+      );
+}
+
+/// One invoice the app has made: which client and month, its number, and
+/// where its files are.
+class InvoiceRecord {
+  InvoiceRecord({
+    required this.number,
+    required this.clientId,
+    required this.year,
+    required this.month,
+    required DateTime issueDate,
+    required DateTime dueDate,
+    required this.currency,
+    required this.total,
+    required this.timesheetPath,
+    required this.invoicePath,
+    this.uploadedAt,
+    this.uploadedTo = '',
+  })  : issueDate = dateOnly(issueDate),
+        dueDate = dateOnly(dueDate);
+
+  final String number;
+  final String clientId;
+  final int year;
+  final int month;
+  DateTime issueDate;
+  DateTime dueDate;
+  String currency;
+  double total;
+  String timesheetPath;
+  String invoicePath;
+
+  /// When the files last went to Proton Drive, if ever.
+  DateTime? uploadedAt;
+  String uploadedTo;
+
+  Map<String, Object?> toJson() => {
+        'number': number,
+        'clientId': clientId,
+        'year': year,
+        'month': month,
+        'issueDate': dateToJson(issueDate),
+        'dueDate': dateToJson(dueDate),
+        'currency': currency,
+        'total': total,
+        'timesheetPath': timesheetPath,
+        'invoicePath': invoicePath,
+        'uploadedAt': uploadedAt?.toUtc().toIso8601String(),
+        'uploadedTo': uploadedTo,
+      };
+
+  factory InvoiceRecord.fromJson(Map<String, Object?> j) => InvoiceRecord(
+        number: j['number'] as String,
+        clientId: j['clientId'] as String,
+        year: (j['year'] as num).toInt(),
+        month: (j['month'] as num).toInt(),
+        issueDate: dateFromJson(j['issueDate'] as String),
+        dueDate: dateFromJson(j['dueDate'] as String),
+        currency: j['currency'] as String? ?? 'INR',
+        total: _toDouble(j['total']),
+        timesheetPath: j['timesheetPath'] as String? ?? '',
+        invoicePath: j['invoicePath'] as String? ?? '',
+        uploadedAt: j['uploadedAt'] is String
+            ? DateTime.tryParse(j['uploadedAt'] as String)?.toLocal()
+            : null,
+        uploadedTo: j['uploadedTo'] as String? ?? '',
+      );
+}
+
+/// Everything the app keeps, saved as one JSON file.
+class AppData {
+  AppData({
+    Settings? settings,
+    List<Client>? clients,
+    List<TimeEntry>? entries,
+    List<InvoiceRecord>? invoices,
+  })  : settings = settings ?? Settings(),
+        clients = clients ?? [],
+        entries = entries ?? [],
+        invoices = invoices ?? [];
+
+  static const formatVersion = 1;
+
+  Settings settings;
+  List<Client> clients;
+  List<TimeEntry> entries;
+  List<InvoiceRecord> invoices;
+
+  Map<String, Object?> toJson() => {
+        'formatVersion': formatVersion,
+        'settings': settings.toJson(),
+        'clients': clients.map((c) => c.toJson()).toList(),
+        'entries': entries.map((e) => e.toJson()).toList(),
+        'invoices': invoices.map((i) => i.toJson()).toList(),
+      };
+
+  factory AppData.fromJson(Map<String, Object?> j) {
+    final version = (j['formatVersion'] as num?)?.toInt() ?? 1;
+    if (version > formatVersion) {
+      throw FormatException(
+          'This data file was written by a newer version of the app '
+          '(format $version). Update the app to open it.');
+    }
+    List<T> list<T>(String key, T Function(Map<String, Object?>) f) =>
+        (j[key] as List? ?? const [])
+            .whereType<Map>()
+            .map((m) => f(m.cast()))
+            .toList();
+    return AppData(
+      settings: j['settings'] is Map
+          ? Settings.fromJson((j['settings'] as Map).cast())
+          : null,
+      clients: list('clients', Client.fromJson),
+      entries: list('entries', TimeEntry.fromJson),
+      invoices: list('invoices', InvoiceRecord.fromJson),
+    );
+  }
+}
