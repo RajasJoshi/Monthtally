@@ -1,0 +1,48 @@
+# Repackages Monthtally's Linux release tar.gz for Arch Linux. The release
+# workflow builds it in an Arch container; it is not meant for the AUR.
+#
+# To build by hand, put these next to this file and run `makepkg -f`:
+#   monthtally-$pkgver-linux-x64.tar.gz   (the Linux release download)
+#   io.github.rajasjoshi.monthtally.desktop and icons/   (from packaging/linux)
+pkgname=monthtally
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Monthly timesheet to Excel and PDF invoice, archived to Proton Drive'
+arch=('x86_64')
+url='https://github.com/RajasJoshi/Monthtally'
+# No licence: all rights reserved. The bundled Ubuntu font is under the
+# Ubuntu Font Licence 1.0 and the Flutter engine under BSD-3-Clause.
+license=('LicenseRef-Monthtally' 'LicenseRef-Ubuntu-font-1.0' 'BSD-3-Clause')
+depends=(
+  'at-spi2-core' 'cairo' 'fontconfig' 'gcc-libs' 'gdk-pixbuf2' 'glib2' 'glibc'
+  'gtk3' 'harfbuzz' 'hicolor-icon-theme' 'libepoxy' 'libglvnd' 'pango'
+  'wayland' 'zlib'
+)
+# Flutter's engine is already stripped and its AOT code must stay as built.
+options=('!strip' '!debug')
+_appid=io.github.rajasjoshi.monthtally
+source=(
+  "monthtally-$pkgver-linux-x64.tar.gz"
+  "$_appid.desktop"
+  'icons.tar'
+)
+noextract=("monthtally-$pkgver-linux-x64.tar.gz")
+# The release workflow fills these in with updpkgsums before building.
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+package() {
+  install -d "$pkgdir/opt/monthtally" "$pkgdir/usr/bin"
+  bsdtar -xf "$srcdir/monthtally-$pkgver-linux-x64.tar.gz" -C "$pkgdir/opt/monthtally"
+  # Only Android uses the jni package; its library links Java and is never
+  # loaded here.
+  rm -f "$pkgdir/opt/monthtally/lib/libdartjni.so"
+  ln -s /opt/monthtally/monthtally "$pkgdir/usr/bin/monthtally"
+
+  install -Dm644 "$srcdir/$_appid.desktop" "$pkgdir/usr/share/applications/$_appid.desktop"
+  local dir size
+  for dir in "$srcdir"/icons/*x*/; do
+    size=$(basename "$dir")
+    install -Dm644 "$dir/$_appid.png" "$pkgdir/usr/share/icons/hicolor/$size/apps/$_appid.png"
+  done
+  install -Dm644 "$srcdir/icons/$_appid.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$_appid.svg"
+}

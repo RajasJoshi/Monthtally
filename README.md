@@ -29,6 +29,7 @@ The screenshots use made-up sample data.
 
 ## Contents
 
+- [Install](#install)
 - [Build and run](#build-and-run)
 - [First-time setup](#first-time-setup)
 - [Each month](#each-month)
@@ -38,6 +39,28 @@ The screenshots use made-up sample data.
 - [Tests](#tests)
 - [CI and releases](#ci-and-releases)
 - [Code layout](#code-layout)
+
+## Install
+
+A release has these downloads:
+
+| System | Download | Install |
+| --- | --- | --- |
+| Arch Linux | `monthtally-<v>-1-x86_64.pkg.tar.zst` | `sudo pacman -U monthtally-<v>-1-x86_64.pkg.tar.zst` |
+| Debian, Ubuntu | `monthtally_<v>_amd64.deb` | `sudo apt install ./monthtally_<v>_amd64.deb` |
+| Any Linux | `monthtally-<v>-linux-x64.tar.gz` | unpack anywhere and run `monthtally` |
+| macOS | `monthtally-<v>-macos.zip` | unzip, move `monthtally.app` to Applications |
+| Windows | `monthtally-<v>-windows-x64.zip` | unzip anywhere and run `monthtally.exe` |
+
+The .deb and Arch packages install the app in `/opt/monthtally`, the
+`monthtally` command, a menu entry and the icon. Check a download against
+`SHA256SUMS` first:
+
+```fish
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+See [packaging/README.md](packaging/README.md) for how the packages are made.
 
 ## Build and run
 
@@ -209,12 +232,12 @@ flutter analyze
 flutter test
 ```
 
-118 tests cover the money and date rules, invoice numbering, the data file,
+121 tests cover the money and date rules, invoice numbering, the data file,
 the Excel layout (read back cell by cell), the PDF (text checked with
 `pdftotext` when it's installed), keeping records, the controller, the main
 screens, the CLI's arguments and output (including older releases' output),
 the Proton uploader against a fake `proton-drive` (so no account is needed),
-the move from the app's old data folder, the build self-test and the SBOM.
+the move from the app's old data folder, the build self-test, the SBOM and the package names.
 
 Set `MONTHTALLY_REQUIRE_PDFTOTEXT=1` to make a missing `pdftotext` fail the
 run instead of skipping the PDF text checks (CI does this).
@@ -222,7 +245,7 @@ run instead of skipping the PDF text checks (CI does this).
 
 ### Self-test of a built app
 
-A built app checks itself when started with `MONTHTALLY_SELF_TEST` set to an
+A built or installed app checks itself when started with `MONTHTALLY_SELF_TEST` set to an
 empty folder: it loads its bundled fonts, logs made-up hours, writes and
 reads back a timesheet, an invoice and its data file, opens its window and
 draws a frame, writes `self-test.json` and exits (0 if every check passed).
@@ -231,6 +254,7 @@ Everything stays inside that folder and nothing is uploaded.
 ```fish
 flutter build linux --release
 dart run tool/smoke_test.dart build/linux/x64/release/bundle
+tool/self_test_installed.sh /usr/bin/monthtally   # an installed package
 ```
 
 ## CI and releases
@@ -241,11 +265,13 @@ Three GitHub Actions workflows are in `.github/workflows/`:
   Windows, on every pull request and on pushes to `main`.
 - **build.yml** builds the app on Linux, macOS and Windows, packages it,
   unpacks the package and runs the self-test from it on that system, and
-  makes a CycloneDX SBOM for it. You can run it by hand from the Actions tab
+  makes a CycloneDX SBOM for it. On Linux it also builds the .deb (installed
+  with apt and self-tested on Ubuntu) and the Arch package (built with
+  `makepkg`, installed with pacman and self-tested in an Arch container). You can run it by hand from the Actions tab
   to try the builds without making a release.
 - **release.yml** runs when you push a tag like `v1.0.0`. It checks that the
   tag matches `version:` in `pubspec.yaml`, runs ci.yml and build.yml, and
-  attaches the three builds, their SBOMs and `SHA256SUMS` to a **draft**
+  attaches the five downloads, their SBOMs and `SHA256SUMS` to a **draft**
   release. Nothing is public until you press Publish on the draft.
 
 The checkout step is pinned to `actions/checkout` v7.0.1 by commit, because
@@ -254,8 +280,8 @@ fetch them. The draft release is made with the `gh` command on the runner.
 
 ### SBOMs
 
-Each build gets `monthtally-<version>-<system>.cdx.json` (CycloneDX 1.6),
-made by `tool/sbom.dart`. It lists the Dart packages the app ships (dev-only
+Each download gets an SBOM next to it with the same name ending in
+`.cdx.json` (CycloneDX 1.6), made by `tool/sbom.dart`. It lists the Dart packages the app ships (dev-only
 packages left out) with their pub.dev SHA-256, the Flutter framework, engine
 and Dart SDK versions it was built with, the bundled fonts, and every file in
 the package with its SHA-256. System libraries the app loads at run time,
@@ -281,6 +307,8 @@ lib/src/upload/proton_drive_cli.dart     runs proton-drive
 lib/src/self_test.dart              self-test of a built app (MONTHTALLY_SELF_TEST)
 tool/smoke_test.dart                runs a built app's self-test
 tool/sbom.dart                      CycloneDX SBOM for a build
+tool/self_test_installed.sh         self-test of an installed package
+packaging/                          .deb, Arch package, desktop entry, icon
 .github/workflows/                  CI (tests), build (self-test, SBOM), release (on a tag)
 lib/src/ui/                         screens
 assets/fonts/                       Ubuntu font (Ubuntu Font Licence 1.0)

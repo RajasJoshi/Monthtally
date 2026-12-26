@@ -43,4 +43,6 @@ First version.
 - Builds for Linux, macOS and Windows, each unpacked and self-tested on its
   own system (`MONTHTALLY_SELF_TEST`), with a CycloneDX SBOM per build, in a
   draft release on a `v*` tag.
+- Linux packages: a .deb (Debian, Ubuntu) and an Arch package, each with a
+  menu entry and an app icon, installed and self-tested in CI.
 - Checkout pinned to a version that handles SHA-256 repositories.

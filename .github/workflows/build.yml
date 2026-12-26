@@ -2,6 +2,8 @@ name: Build
 
 # Builds the app on Linux, macOS and Windows, unpacks each package the way a
 # user would, runs the app's self-test from it, and makes an SBOM for it.
+# On Linux it also builds a .deb (installed and self-tested on Ubuntu) and an
+# Arch package (installed and self-tested in an Arch container).
 # The release workflow calls this; you can also run it by hand from the
 # Actions tab to try the builds without tagging a release.
 on:
@@ -66,7 +68,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev xvfb libgl1-mesa-dri
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev xvfb libgl1-mesa-dri \
+            dpkg-dev desktop-file-utils
 
       - run: flutter pub get
 
@@ -105,14 +108,39 @@ jobs:
         if: runner.os != 'Linux'
         run: dart run tool/smoke_test.dart "$UNPACKED"
 
+      # The .deb: built from the same bundle, installed with apt (which pulls
+      # in its dependencies), then the installed app is self-tested.
+      - name: Build, install and self-test the .deb (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          version="${ARTIFACT#monthtally-}"; version="${version%-linux-x64.tar.gz}"
+          deb=$(packaging/deb/build-deb.sh build/linux/x64/release/bundle "$version" .)
+          deb=$(basename "$deb")
+          desktop-file-validate packaging/linux/io.github.rajasjoshi.monthtally.desktop
+          dpkg-deb --info "$deb"
+          sudo apt-get install -y "./$deb"
+          xvfb-run -a tool/self_test_installed.sh /usr/bin/monthtally
+          test -f /usr/share/applications/io.github.rajasjoshi.monthtally.desktop
+          test -f /usr/share/icons/hicolor/256x256/apps/io.github.rajasjoshi.monthtally.png
+          mkdir -p "$RUNNER_TEMP/deb-root" && dpkg-deb -x "$deb" "$RUNNER_TEMP/deb-root"
+          {
+            echo "DEB=$deb"
+            echo "DEB_SBOM=${deb%.deb}.cdx.json"
+          } >> "$GITHUB_ENV"
+
       - name: SBOM (CycloneDX)
         run: |
           dart pub deps --json > "$RUNNER_TEMP/deps.json"
           flutter --version --machine > "$RUNNER_TEMP/flutter.json"
-          dart run tool/sbom.dart \
-            --deps "$RUNNER_TEMP/deps.json" --flutter "$RUNNER_TEMP/flutter.json" \
-            --lock pubspec.lock --pubspec pubspec.yaml --os "${{ matrix.os }}" \
-            --artifact "$ARTIFACT" --bundle "$UNPACKED" --out "$SBOM"
+          sbom() {
+            dart run tool/sbom.dart \
+              --deps "$RUNNER_TEMP/deps.json" --flutter "$RUNNER_TEMP/flutter.json" \
+              --lock pubspec.lock --pubspec pubspec.yaml "$@"
+          }
+          sbom --os "${{ matrix.os }}" --artifact "$ARTIFACT" --bundle "$UNPACKED" --out "$SBOM"
+          if [ -n "${DEB:-}" ]; then
+            sbom --os debian --artifact "$DEB" --bundle "$RUNNER_TEMP/deb-root" --out "$DEB_SBOM"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -120,4 +148,86 @@ jobs:
           path: |
             ${{ env.ARTIFACT }}
             ${{ env.SBOM }}
+            ${{ env.DEB }}
+            ${{ env.DEB_SBOM }}
+          if-no-files-found: error
+
+  # The Arch package repackages the Linux tar.gz with packaging/arch/PKGBUILD,
+  # in an Arch container, then installs it with pacman and self-tests it.
+  arch:
+    needs: build
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed git pacman-contrib namcap xorg-server-xvfb mesa
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-linux
+          path: linux-build
+      - name: Build the package
+        run: |
+          tarball=$(ls linux-build/monthtally-*-linux-x64.tar.gz)
+          version=$(basename "$tarball"); version="${version#monthtally-}"; version="${version%-linux-x64.tar.gz}"
+          useradd -m builder
+          packaging/arch/prepare.sh "$tarball" "$version" /tmp/archbuild
+          chown -R builder /tmp/archbuild
+          # -d: package() only copies files; pacman checks the dependencies
+          # when it installs the package below.
+          su builder -c 'cd /tmp/archbuild && updpkgsums && makepkg -f -d --noconfirm'
+          cp /tmp/archbuild/monthtally-*.pkg.tar.zst .
+          namcap packaging/arch/PKGBUILD || true
+          namcap monthtally-*.pkg.tar.zst || true
+      - name: Install and self-test the package
+        run: |
+          pacman -U --noconfirm ./monthtally-*.pkg.tar.zst
+          xvfb-run -a tool/self_test_installed.sh /usr/bin/monthtally
+          test -f /usr/share/applications/io.github.rajasjoshi.monthtally.desktop
+          test -f /usr/share/icons/hicolor/scalable/apps/io.github.rajasjoshi.monthtally.svg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-package
+          path: monthtally-*.pkg.tar.zst
+          if-no-files-found: error
+
+  # The SBOM tool needs Flutter's packages, so it runs on Ubuntu.
+  arch-sbom:
+    needs: arch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: arch-package
+          path: .
+      - name: SBOM (CycloneDX)
+        run: |
+          flutter pub get
+          command -v zstd || sudo apt-get install -y zstd
+          pkg=$(ls monthtally-*.pkg.tar.zst)
+          mkdir -p "$RUNNER_TEMP/arch-root"
+          tar --zstd -xf "$pkg" -C "$RUNNER_TEMP/arch-root"
+          dart pub deps --json > "$RUNNER_TEMP/deps.json"
+          flutter --version --machine > "$RUNNER_TEMP/flutter.json"
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) dart run tool/sbom.dart \
+            --deps "$RUNNER_TEMP/deps.json" --flutter "$RUNNER_TEMP/flutter.json" \
+            --lock pubspec.lock --pubspec pubspec.yaml --os arch \
+            --artifact "$pkg" --bundle "$RUNNER_TEMP/arch-root" \
+            --out "${pkg%.pkg.tar.zst}.cdx.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-arch
+          path: |
+            monthtally-*.pkg.tar.zst
+            monthtally-*.cdx.json
           if-no-files-found: error

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Monthtally: a calendar page with a tally of five. -->
+  <rect x="32" y="32" width="448" height="448" rx="96" fill="#17616B"/>
+  <rect x="112" y="128" width="288" height="272" rx="28" fill="#FFFFFF"/>
+  <rect x="112" y="128" width="288" height="64" rx="28" fill="#F2B544"/>
+  <rect x="112" y="164" width="288" height="28" fill="#F2B544"/>
+  <rect x="176" y="100" width="24" height="60" rx="12" fill="#FFFFFF"/>
+  <rect x="312" y="100" width="24" height="60" rx="12" fill="#FFFFFF"/>
+  <g stroke="#17616B" stroke-width="22" stroke-linecap="round">
+    <line x1="176" y1="236" x2="176" y2="356"/>
+    <line x1="224" y1="236" x2="224" y2="356"/>
+    <line x1="272" y1="236" x2="272" y2="356"/>
+    <line x1="320" y1="236" x2="320" y2="356"/>
+  </g>
+  <line x1="150" y1="340" x2="346" y2="252" stroke="#E0563B" stroke-width="22" stroke-linecap="round"/>
+</svg>

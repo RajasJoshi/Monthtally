@@ -1,0 +1,20 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Monthtally
+Source: https://github.com/RajasJoshi/Monthtally
+
+Files: *
+Copyright: 2026 Rajas Joshi
+License: proprietary
+ All rights reserved. No licence is granted to copy, change or share
+ this software.
+
+Files: opt/monthtally/data/flutter_assets/assets/fonts/*
+Copyright: Canonical Ltd.
+License: Ubuntu-font-1.0
+ Ubuntu Font Licence 1.0, https://ubuntu.com/legal/font-licence
+
+Files: opt/monthtally/lib/libflutter_linux_gtk.so opt/monthtally/data/icudtl.dat
+Copyright: The Flutter Authors; Unicode, Inc. and others
+License: BSD-3-Clause
+ Flutter engine. Its full licence notices are in
+ /opt/monthtally/data/flutter_assets/NOTICES.Z
