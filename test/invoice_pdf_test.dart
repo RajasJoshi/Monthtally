@@ -36,10 +36,15 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('inv_pdf');
     try {
       final f = File('${dir.path}/i.pdf')..writeAsBytesSync(bytes);
-      final r = await Process.run('pdftotext', ['-layout', f.path, '-']);
-      return r.exitCode == 0 ? r.stdout as String : null;
+      // MONTHTALLY_PDFTOTEXT can name the program (CI does this on Windows).
+      // UTF-8 both ways, so the rupee sign survives on Windows too.
+      final tool = Platform.environment['MONTHTALLY_PDFTOTEXT'] ?? 'pdftotext';
+      final r = await Process.run(tool, ['-layout', '-enc', 'UTF-8', f.path, '-'],
+          stdoutEncoding: utf8);
+      if (r.exitCode != 0) return _missing('pdftotext failed: ${r.stderr}');
+      return (r.stdout as String).replaceAll('\r\n', '\n');
     } on ProcessException {
-      return null;
+      return _missing('pdftotext not installed');
     } finally {
       await dir.delete(recursive: true);
     }
@@ -91,7 +96,10 @@ void main() {
 
   test('tax line only when the client has a tax rate', () async {
     final text = await textOf(await buildInvoicePdf(doc(tax: 18), await testFonts()));
-    if (text == null) return;
+    if (text == null) {
+      markTestSkipped('pdftotext not installed');
+      return;
+    }
     expect(text, contains('GST (18%)'));
     expect(text, contains('907.20'));
     expect(text, contains('₹5,947.20'));
@@ -116,4 +124,13 @@ void main() {
     final text = await textOf(bytes);
     if (text != null) expect(text, contains('112.50'));
   });
+}
+
+/// CI sets MONTHTALLY_REQUIRE_PDFTOTEXT so that a missing pdftotext fails the
+/// run instead of quietly skipping the layout text checks.
+String? _missing(String why) {
+  if (Platform.environment['MONTHTALLY_REQUIRE_PDFTOTEXT'] == '1') {
+    throw StateError('$why (MONTHTALLY_REQUIRE_PDFTOTEXT=1)');
+  }
+  return null;
 }

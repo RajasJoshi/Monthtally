@@ -209,23 +209,57 @@ flutter analyze
 flutter test
 ```
 
-113 tests cover the money and date rules, invoice numbering, the data file,
+118 tests cover the money and date rules, invoice numbering, the data file,
 the Excel layout (read back cell by cell), the PDF (text checked with
 `pdftotext` when it's installed), keeping records, the controller, the main
 screens, the CLI's arguments and output (including older releases' output),
-and the Proton uploader against a fake `proton-drive` (so no account is
-needed), and the move from the app's old data folder.
+the Proton uploader against a fake `proton-drive` (so no account is needed),
+the move from the app's old data folder, the build self-test and the SBOM.
+
+Set `MONTHTALLY_REQUIRE_PDFTOTEXT=1` to make a missing `pdftotext` fail the
+run instead of skipping the PDF text checks (CI does this).
+`MONTHTALLY_PDFTOTEXT` can point at the program if it isn't on PATH.
+
+### Self-test of a built app
+
+A built app checks itself when started with `MONTHTALLY_SELF_TEST` set to an
+empty folder: it loads its bundled fonts, logs made-up hours, writes and
+reads back a timesheet, an invoice and its data file, opens its window and
+draws a frame, writes `self-test.json` and exits (0 if every check passed).
+Everything stays inside that folder and nothing is uploaded.
+
+```fish
+flutter build linux --release
+dart run tool/smoke_test.dart build/linux/x64/release/bundle
+```
 
 ## CI and releases
 
-Two GitHub Actions workflows are in `.github/workflows/`:
+Three GitHub Actions workflows are in `.github/workflows/`:
 
-- **ci.yml** runs `flutter analyze` and `flutter test` on every pull request
-  and on pushes to `main`.
+- **ci.yml** runs `flutter analyze`, then every test on Linux, macOS and
+  Windows, on every pull request and on pushes to `main`.
+- **build.yml** builds the app on Linux, macOS and Windows, packages it,
+  unpacks the package and runs the self-test from it on that system, and
+  makes a CycloneDX SBOM for it. You can run it by hand from the Actions tab
+  to try the builds without making a release.
 - **release.yml** runs when you push a tag like `v1.0.0`. It checks that the
-  tag matches `version:` in `pubspec.yaml`, runs the tests, builds the app on
-  Linux, macOS and Windows, and attaches the three builds plus `SHA256SUMS` to
-  a **draft** release. Nothing is public until you press Publish on the draft.
+  tag matches `version:` in `pubspec.yaml`, runs ci.yml and build.yml, and
+  attaches the three builds, their SBOMs and `SHA256SUMS` to a **draft**
+  release. Nothing is public until you press Publish on the draft.
+
+The checkout step is pinned to `actions/checkout` v7.0.1 by commit, because
+this repository uses SHA-256 object names and `actions/checkout@v4` can't
+fetch them. The draft release is made with the `gh` command on the runner.
+
+### SBOMs
+
+Each build gets `monthtally-<version>-<system>.cdx.json` (CycloneDX 1.6),
+made by `tool/sbom.dart`. It lists the Dart packages the app ships (dev-only
+packages left out) with their pub.dev SHA-256, the Flutter framework, engine
+and Dart SDK versions it was built with, the bundled fonts, and every file in
+the package with its SHA-256. System libraries the app loads at run time,
+such as GTK on Linux, come from your computer and aren't listed.
 
 The macOS and Windows builds aren't signed, so macOS asks you to confirm the
 first launch (right-click > Open) and Windows SmartScreen shows a warning.
@@ -244,7 +278,10 @@ lib/src/export/invoice_pdf.dart     PDF invoice
 lib/src/upload/uploader.dart        DriveUploader interface
 lib/src/upload/proton_cli_protocol.dart  every proton-drive argument and output format
 lib/src/upload/proton_drive_cli.dart     runs proton-drive
-.github/workflows/                  CI (tests) and release (builds on a tag)
+lib/src/self_test.dart              self-test of a built app (MONTHTALLY_SELF_TEST)
+tool/smoke_test.dart                runs a built app's self-test
+tool/sbom.dart                      CycloneDX SBOM for a build
+.github/workflows/                  CI (tests), build (self-test, SBOM), release (on a tag)
 lib/src/ui/                         screens
 assets/fonts/                       Ubuntu font (Ubuntu Font Licence 1.0)
 docs/screenshots/                   README pictures (made-up data)

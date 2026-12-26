@@ -1,36 +1,72 @@
 name: CI
 
-# Runs the analyzer and every test on pull requests and on main.
+# Runs the analyzer once, and every test on Linux, macOS and Windows, on pull
+# requests and on main. The release workflow runs this too before it builds.
 on:
   pull_request:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
+  analyze:
     runs-on: ubuntu-latest
     steps:
+      # A pinned checkout that handles SHA-256 repositories (v4 does not).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
 
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # The PDF layout tests read the invoice text with pdftotext. With this
+      # set, a missing pdftotext fails the run instead of skipping them.
+      MONTHTALLY_REQUIRE_PDFTOTEXT: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: 3.50.4
           cache: true
 
-      # poppler-utils gives pdftotext, which the PDF layout tests use
-      # (they skip their text checks without it).
-      - name: Install test tools
+      - name: Install pdftotext (Linux)
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Install pdftotext (macOS)
+        if: runner.os == 'macOS'
+        run: brew install poppler
+      # MSYS2 comes with the Windows runner; its poppler has pdftotext.exe.
+      # The tests are pointed at it directly, so nothing is added to PATH.
+      - name: Install pdftotext (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-poppler
+          "MONTHTALLY_PDFTOTEXT=C:\msys64\ucrt64\bin\pdftotext.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - run: flutter pub get
-      - run: flutter analyze
       - run: flutter test

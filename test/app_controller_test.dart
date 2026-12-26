@@ -8,6 +8,7 @@ import 'package:monthtally/src/billing.dart';
 import 'package:monthtally/src/models.dart';
 import 'package:monthtally/src/store.dart';
 import 'package:monthtally/src/upload/uploader.dart';
+import 'package:path/path.dart' as p;
 
 import 'helpers.dart';
 
@@ -58,7 +59,7 @@ void main() {
     fake = FakeUploader();
     c = AppController(
       store: store,
-      defaultOutputDir: '${dir.path}/Invoices',
+      defaultOutputDir: p.join(dir.path, 'Invoices'),
       fontLoader: testFonts,
       uploaderFactory: (_) => fake,
       clock: () => DateTime(2026, 12, 3, 10),
@@ -76,7 +77,8 @@ void main() {
 
   tearDown(() async => dir.delete(recursive: true));
 
-  String folder() => '${dir.path}/Invoices/Example-Energy-Pvt.-Ltd/2026-11';
+  // p.join, so the expected paths use \ on Windows like the app does.
+  String folder() => p.join(dir.path, 'Invoices', 'Example-Energy-Pvt.-Ltd', '2026-11');
 
   test('generate writes both files and carries on the numbering', () async {
     final r = await c.generate('client1', nov);
@@ -84,8 +86,8 @@ void main() {
     expect(r.issueDate, DateTime(2026, 12, 3));
     expect(r.dueDate, DateTime(2026, 12, 18));
     expect(r.total, 5040);
-    expect(r.timesheetPath, '${folder()}/Timesheet_November_2026.xlsx');
-    expect(r.invoicePath, '${folder()}/INV-000040.pdf');
+    expect(r.timesheetPath, p.join(folder(), 'Timesheet_November_2026.xlsx'));
+    expect(r.invoicePath, p.join(folder(), 'INV-000040.pdf'));
     expect(File(r.invoicePath).readAsBytesSync().sublist(0, 4), '%PDF'.codeUnits);
     final sheet = Excel.decodeBytes(File(r.timesheetPath).readAsBytesSync())['Sheet1'];
     expect((sheet.cell(CellIndex.indexByString('C2')).value as TextCellValue).value.text, 'Sam');

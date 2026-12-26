@@ -38,5 +38,9 @@ First version.
 - Copies data from the app's earlier name (`invoice_app`) on first start.
 
 ### Project
-- GitHub Actions: analyze and tests on pull requests; Linux, macOS and
-  Windows builds in a draft release on a `v*` tag.
+- GitHub Actions: analyze, then every test on Linux, macOS and Windows on
+  pull requests and `main`.
+- Builds for Linux, macOS and Windows, each unpacked and self-tested on its
+  own system (`MONTHTALLY_SELF_TEST`), with a CycloneDX SBOM per build, in a
+  draft release on a `v*` tag.
+- Checkout pinned to a version that handles SHA-256 repositories.

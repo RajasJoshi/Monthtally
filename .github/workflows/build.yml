@@ -1,0 +1,123 @@
+name: Build
+
+# Builds the app on Linux, macOS and Windows, unpacks each package the way a
+# user would, runs the app's self-test from it, and makes an SBOM for it.
+# The release workflow calls this; you can also run it by hand from the
+# Actions tab to try the builds without tagging a release.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version for the file names
+        required: true
+        type: string
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: ubuntu-latest
+            suffix: linux-x64.tar.gz
+          - os: macos
+            runner: macos-latest
+            suffix: macos.zip
+          - os: windows
+            runner: windows-latest
+            suffix: windows-x64.zip
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+
+      - name: Names
+        run: |
+          version="${{ inputs.version }}"
+          if [ -z "$version" ]; then
+            version=$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' pubspec.yaml)
+          fi
+          base="monthtally-$version-${{ matrix.suffix }}"
+          sbom="${base%.tar.gz}"; sbom="${sbom%.zip}.cdx.json"
+          {
+            echo "ARTIFACT=$base"
+            echo "SBOM=$sbom"
+            echo "UNPACKED=$RUNNER_TEMP/unpacked"
+            # Fixed SBOM timestamp: the time of the commit being built.
+            echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"
+          } >> "$GITHUB_ENV"
+
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev xvfb libgl1-mesa-dri
+
+      - run: flutter pub get
+
+      - name: Build and package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          flutter build linux --release
+          tar -C build/linux/x64/release/bundle -czf "$ARTIFACT" .
+          mkdir -p "$UNPACKED" && tar -C "$UNPACKED" -xzf "$ARTIFACT"
+
+      # Not signed or notarized: macOS asks for confirmation on first launch
+      # (right-click > Open).
+      - name: Build and package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          flutter build macos --release
+          ditto -c -k --keepParent build/macos/Build/Products/Release/monthtally.app "$ARTIFACT"
+          mkdir -p "$UNPACKED" && ditto -x -k "$ARTIFACT" "$UNPACKED"
+
+      # Not signed: Windows SmartScreen warns on first launch.
+      - name: Build and package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          flutter build windows --release
+          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath $env:ARTIFACT
+          Expand-Archive -Path $env:ARTIFACT -DestinationPath $env:UNPACKED
+
+      # Starts the unpacked app with MONTHTALLY_SELF_TEST: it loads its fonts,
+      # writes and reads back a timesheet, an invoice and its data file, opens
+      # its window and draws a frame, then exits. Nothing is uploaded.
+      - name: Self-test the packaged app (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a dart run tool/smoke_test.dart "$UNPACKED"
+      - name: Self-test the packaged app (macOS, Windows)
+        if: runner.os != 'Linux'
+        run: dart run tool/smoke_test.dart "$UNPACKED"
+
+      - name: SBOM (CycloneDX)
+        run: |
+          dart pub deps --json > "$RUNNER_TEMP/deps.json"
+          flutter --version --machine > "$RUNNER_TEMP/flutter.json"
+          dart run tool/sbom.dart \
+            --deps "$RUNNER_TEMP/deps.json" --flutter "$RUNNER_TEMP/flutter.json" \
+            --lock pubspec.lock --pubspec pubspec.yaml --os "${{ matrix.os }}" \
+            --artifact "$ARTIFACT" --bundle "$UNPACKED" --out "$SBOM"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.os }}
+          path: |
+            ${{ env.ARTIFACT }}
+            ${{ env.SBOM }}
+          if-no-files-found: error
