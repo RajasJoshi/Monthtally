@@ -53,4 +53,14 @@ void main() {
     final total = s.cell(CellIndex.indexByString('F4')).value;
     expect(total is IntCellValue ? total.value : (total as DoubleCellValue).value, 0);
   });
+
+  test('hours show as 0.5, 2 and 105, like your timesheet (General format)', () {
+    final bytes = buildTimesheetXlsx(userName: 'Sam', entries: sampleEntries('c'));
+    final sheet = Excel.decodeBytes(bytes)[timesheetSheetName];
+    for (final row in [1, 2, 3, 4, sheet.maxRows - 1]) {
+      final cell = sheet.cell(CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: row));
+      expect(cell.cellStyle?.numberFormat ?? NumFormat.standard_0, NumFormat.standard_0,
+          reason: 'row ${row + 1}');
+    }
+  });
 }

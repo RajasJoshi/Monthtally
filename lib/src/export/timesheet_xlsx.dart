@@ -30,8 +30,10 @@ Uint8List buildTimesheetXlsx({
   final header = CellStyle(bold: true);
   final headerRight = header.copyWith(horizontalAlignVal: HorizontalAlign.Right);
   final dateStyle = CellStyle(numberFormat: NumFormat.custom(formatCode: 'yyyy-mm-dd'));
-  final hoursStyle = CellStyle(numberFormat: NumFormat.custom(formatCode: '0.##'));
-  final totalStyle = CellStyle(bold: true, numberFormat: NumFormat.custom(formatCode: '0.##'));
+  // General, so hours read 0.5, 2 and 105 as in your timesheet ("0.##"
+  // would show a whole number as "2." in Excel).
+  final hoursStyle = CellStyle(numberFormat: NumFormat.standard_0);
+  final totalStyle = CellStyle(bold: true, numberFormat: NumFormat.standard_0);
 
   void put(int col, int row, CellValue? v, [CellStyle? style]) {
     sheet.updateCell(

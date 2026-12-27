@@ -144,7 +144,14 @@ file's history).
 | Font | Ubuntu (bundled, so ₹ prints everywhere) | |
 
 The timesheet cells hold plain numbers and dates, not formulas, so every
-viewer shows the same total as the invoice.
+viewer shows the same total as the invoice. Hours use Excel's General
+format, so they read 0.5, 2 and 105.
+
+The invoice copies the layout of an earlier Zoho invoice (INV-000039)
+measured point by point: page margins, font sizes, colours, the table, the
+totals and the signature block, without Zoho's footer. The signature image
+gets the same 146.25 x 80.25 pt space (195 x 107 px at 96 dpi); other
+images are scaled to fit it.
 
 ## Keeping records
 
@@ -232,12 +239,12 @@ flutter analyze
 flutter test
 ```
 
-121 tests cover the money and date rules, invoice numbering, the data file,
+124 tests cover the money and date rules, invoice numbering, the data file,
 the Excel layout (read back cell by cell), the PDF (text checked with
 `pdftotext` when it's installed), keeping records, the controller, the main
 screens, the CLI's arguments and output (including older releases' output),
 the Proton uploader against a fake `proton-drive` (so no account is needed),
-the move from the app's old data folder, the build self-test, the SBOM and the package names.
+the move from the app's old data folder, the build self-test, the SBOM, the package names and the invoice layout against INV-000039.
 
 Set `MONTHTALLY_REQUIRE_PDFTOTEXT=1` to make a missing `pdftotext` fail the
 run instead of skipping the PDF text checks (CI does this).
