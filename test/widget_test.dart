@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthtally/src/app_controller.dart';
+import 'package:monthtally/src/billing.dart';
+import 'package:monthtally/src/locking.dart';
 import 'package:monthtally/src/models.dart';
 import 'package:monthtally/src/store.dart';
 import 'package:monthtally/src/ui/home.dart';
@@ -76,7 +78,7 @@ void main() {
     expect(find.text('Yocto build'), findsOneWidget);
     expect(find.text('Beta · Development'), findsOneWidget);
     expect(find.text('10.5 hours × ₹480.00 = ₹5,040.00'), findsOneWidget);
-    expect(find.text('Make timesheet and invoice'), findsOneWidget);
+    expect(find.text('Make draft invoice'), findsOneWidget);
     await tester.tap(find.byTooltip('Next month'));
     await tester.pumpAndSettle();
     expect(find.text('December 2026'), findsOneWidget);
@@ -203,6 +205,51 @@ void main() {
     await pump(tester, AppData(settings: Settings(nextInvoiceNumber: 40)));
     await tester.tap(find.text('Settings').last);
     await tester.pumpAndSettle();
-    expect(find.text('Next invoice: INV-000040 (after you save)'), findsOneWidget);
+    expect(find.textContaining('Next invoice: INV-000040 (after you save)'), findsOneWidget);
+    expect(find.text('Next credit note: CN-000001'), findsOneWidget);
+  });
+
+  testWidgets('a draft can be issued; an issued month is locked', (tester) async {
+    final client = sampleClient();
+    final c = await pump(tester,
+        AppData(clients: [client], entries: sampleEntries(client.id))
+          ..settings.nextInvoiceNumber = 40,
+        now: DateTime(2026, 11, 30));
+    final draft = InvoiceRecord(
+        number: 'INV-000040', clientId: client.id, year: 2026, month: 11,
+        issueDate: DateTime(2026, 11, 30), dueDate: DateTime(2026, 12, 15),
+        currency: 'INR', total: 5040, timesheetPath: '/nowhere/t.xlsx',
+        invoicePath: '/nowhere/INV-000040.pdf');
+    c.data.invoices.add(draft);
+    c.data.settings.nextInvoiceNumber = 41;
+    await c.saveSettings(c.settings);
+    await tester.pumpAndSettle();
+    expect(find.text('Issue INV-000040'), findsOneWidget);
+    expect(find.text('Make draft again'), findsOneWidget);
+    expect(find.textContaining('not issued yet'), findsOneWidget);
+
+    // Locked: as if issued.
+    draft
+      ..status = InvoiceStatus.issued
+      ..snapshot = InvoiceSnapshot.capture(
+              number: 'INV-000040', settings: c.settings, client: client,
+              entries: c.entriesFor(client.id, const Period(2026, 11)),
+              period: const Period(2026, 11), issueDate: draft.issueDate,
+              dueDate: draft.dueDate, issuedAt: DateTime(2026, 11, 30, 12))
+          .toJson();
+    await c.saveSettings(c.settings);
+    await tester.pumpAndSettle();
+    expect(find.text('Issue INV-000040'), findsNothing);
+    expect(find.text('Make draft again'), findsNothing);
+    expect(find.text('Upload to Proton Drive'), findsOneWidget);
+    expect(find.textContaining('locked'), findsOneWidget);
+
+    // Deleting hours in that month warns first.
+    await tester.tap(find.byTooltip('Delete').first);
+    await tester.pumpAndSettle();
+    expect(find.text('November 2026 is already invoiced'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(c.data.entries, hasLength(4));
   });
 }

@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' as crypto;
 
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -28,6 +31,12 @@ class InvoiceDocument {
     required this.entries,
     this.signature,
     this.notes = '',
+    this.draft = false,
+    this.numberLabel = 'Invoice#',
+    this.balanceLabel = 'Balance Due',
+    this.subject,
+    this.infoRows,
+    this.stamp,
   });
 
   /// "TAX INVOICE"
@@ -44,6 +53,26 @@ class InvoiceDocument {
   /// PNG or JPEG bytes of the signature. Null prints no image.
   final Uint8List? signature;
   final String notes;
+
+  /// Prints "DRAFT" under the number: not issued yet.
+  final bool draft;
+
+  /// "Invoice#" or "Credit Note#".
+  final String numberLabel;
+
+  /// "Balance Due", or "Credit Total" on a credit note.
+  final String balanceLabel;
+
+  /// Replaces the usual "... work done for Month yyyy" subject.
+  final String? subject;
+
+  /// Replaces the Invoice Date / Terms / Due Date rows.
+  final List<(String, String)>? infoRows;
+
+  /// When set, the PDF's creation date and file ID come from this time and
+  /// the number, so the same invoice always gives the same bytes (and the
+  /// same SHA-256). Issued invoices are made this way.
+  final DateTime? stamp;
 }
 
 // Colours and positions measured from your earlier invoice (INV-000039),
@@ -55,6 +84,7 @@ const _itemGrey = PdfColor.fromInt(0xFF727272);
 const _headerBand = PdfColor.fromInt(0xFF3C3D3A);
 const _balanceBand = PdfColor.fromInt(0xFFF5F4F3);
 const _rule = PdfColor.fromInt(0xFFE3E3E3);
+const _draftRed = PdfColor.fromInt(0xFFC0392B);
 
 const _left = 45.6;
 const _right = 560.63;
@@ -145,12 +175,15 @@ Future<Uint8List> buildInvoicePdf(
   final theme = pw.ThemeData.withFont(base: regular, bold: bold);
 
   final doc = pw.Document(
+    // 1.4 keeps the creation date and file ID in plain text, so a stamped
+    // invoice can fix them (see [InvoiceDocument.stamp]).
+    version: PdfVersion.pdf_1_4,
     compress: compress,
     theme: theme,
     title: '${inv.title} ${inv.number}',
     author: inv.business.name,
     creator: 'Monthtally',
-    subject: invoiceSubject(inv.client, inv.period),
+    subject: inv.subject ?? invoiceSubject(inv.client, inv.period),
   );
 
   pw.TextStyle r(double size, PdfColor color) =>
@@ -170,8 +203,9 @@ Future<Uint8List> buildInvoicePdf(
 
   // Title, number and balance due, top left.
   s.text(inv.title, _left, 60.53, r(28, _black));
-  s.text('Invoice# ${inv.number}', _left, 90.13, b(10, _label));
-  s.text('Balance Due', _left, 118.63, b(8, _dark));
+  s.text('${inv.numberLabel} ${inv.number}', _left, 90.13, b(10, _label));
+  if (inv.draft) s.text('DRAFT', _left, 103.5, b(10, _draftRed));
+  s.text(inv.balanceLabel, _left, 118.63, b(8, _dark));
   s.text(formatMoney(t.total, cur), _left, 128.82, b(12, _dark));
 
   // Your name and address, top right.
@@ -189,11 +223,12 @@ Future<Uint8List> buildInvoicePdf(
   var y = _pitch * (bizLines.length - 4).clamp(0, 99);
 
   // Dates and terms on the left, Bill To on the right.
-  final info = [
-    ('Invoice Date', formatInvoiceDate(inv.issueDate)),
-    ('Terms', 'Net ${inv.termsDays}'),
-    ('Due Date', formatInvoiceDate(inv.dueDate)),
-  ];
+  final info = inv.infoRows ??
+      [
+        ('Invoice Date', formatInvoiceDate(inv.issueDate)),
+        ('Terms', 'Net ${inv.termsDays}'),
+        ('Due Date', formatInvoiceDate(inv.dueDate)),
+      ];
   for (var i = 0; i < info.length; i++) {
     s.text('${info[i].$1} :', 46.35, y + 182.19 + 19.05 * i, r(10, _label));
     s.text(info[i].$2, 174.34, y + 182.19 + 19.05 * i, r(10, _dark));
@@ -212,7 +247,7 @@ Future<Uint8List> buildInvoicePdf(
 
   // Subject.
   s.text('Subject :', _left, y + 266.34, r(10, _label));
-  s.text(invoiceSubject(c, inv.period), _left, y + 282.88, r(10, _dark));
+  s.text(inv.subject ?? invoiceSubject(c, inv.period), _left, y + 282.88, r(10, _dark));
 
   // The one line: all hours x rate.
   const colItem = 71.33, colRate = 426.75, colAmount = 483.38;
@@ -262,7 +297,7 @@ Future<Uint8List> buildInvoicePdf(
   s.text('Total', labelRight, y + 400.48, b(9, _black), alignRight: true);
   s.text(formatMoney(t.total, cur), valueRight, y + 400.48, b(9, _black), alignRight: true);
   s.box(303.11, y + 417.30, _right, y + 447.30, _balanceBand);
-  s.text('Balance Due', labelRight, y + 428.31, b(9, _black), alignRight: true);
+  s.text(inv.balanceLabel, labelRight, y + 428.31, b(9, _black), alignRight: true);
   s.text(formatMoney(t.total, cur), valueRight, y + 428.31, b(9, _black), alignRight: true);
 
   // Payment details and notes, if you set them, between the totals and the
@@ -304,5 +339,25 @@ Future<Uint8List> buildInvoicePdf(
     ),
   );
 
-  return doc.save();
+  final bytes = await doc.save();
+  final stamp = inv.stamp;
+  return stamp == null ? bytes : _fixDateAndId(bytes, stamp, inv.number);
+}
+
+/// Replaces the PDF's creation date and file ID (which the pdf package sets
+/// from the clock and a random number) with ones made from [stamp] and
+/// [seed]. Both keep their length, so the cross-reference table stays right.
+Uint8List _fixDateAndId(Uint8List bytes, DateTime stamp, String seed) {
+  final u = stamp.toUtc();
+  String two(int v) => v.toString().padLeft(2, '0');
+  final date = 'D:${u.year.toString().padLeft(4, '0')}${two(u.month)}${two(u.day)}'
+      '${two(u.hour)}${two(u.minute)}${two(u.second)}Z';
+  final id = crypto.sha256.convert(utf8.encode('monthtally:$seed:$date')).toString();
+  var text = latin1.decode(bytes);
+  final before = text.length;
+  text = text
+      .replaceAll(RegExp(r'/CreationDate\(D:\d{14}Z\)'), '/CreationDate($date)')
+      .replaceAll(RegExp(r'/ID\[<[0-9a-f]{64}><[0-9a-f]{64}>\]'), '/ID[<$id><$id>]');
+  if (text.length != before) throw StateError('PDF stamp changed the file length');
+  return Uint8List.fromList(latin1.encode(text));
 }

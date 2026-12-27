@@ -46,6 +46,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _t('prefix', s.invoicePrefix);
     _t('digits', '${s.invoiceNumberDigits}');
     _t('next', '${s.nextInvoiceNumber}');
+    _t('cnPrefix', s.creditNotePrefix);
+    _t('cnNext', '${s.nextCreditNoteNumber}');
     _t('terms', '${s.paymentTermsDays}');
     _t('currency', s.defaultCurrency);
     _t('user', s.timesheetUserName);
@@ -81,6 +83,8 @@ class _SettingsPageState extends State<SettingsPage> {
       invoicePrefix: t['prefix']!.text,
       invoiceNumberDigits: int.parse(t['digits']!.text.trim()),
       nextInvoiceNumber: int.parse(t['next']!.text.trim()),
+      creditNotePrefix: t['cnPrefix']!.text,
+      nextCreditNoteNumber: int.parse(t['cnNext']!.text.trim()),
       paymentTermsDays: int.parse(t['terms']!.text.trim()),
       defaultCurrency: t['currency']!.text.trim().toUpperCase(),
       timesheetUserName: t['user']!.text.trim(),
@@ -148,7 +152,9 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final s = c.settings;
-    final nextNumber = peekInvoiceNumber(s);
+    final used = c.data.invoices.map((r) => r.number);
+    final nextNumber = peekInvoiceNumber(s, used);
+    final nextCredit = peekCreditNoteNumber(s, used);
     String? whole(String? v, {int min = 0, int max = 1 << 40}) {
       final n = int.tryParse((v ?? '').trim());
       return n == null || n < min || n > max ? 'Whole number from $min' : null;
@@ -207,7 +213,21 @@ class _SettingsPageState extends State<SettingsPage> {
                   ]),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text('Next invoice: $nextNumber (after you save)',
+                    child: Text('Next invoice: $nextNumber (after you save). Numbers already '
+                        'used are skipped, so none is given out twice.',
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: field('cnPrefix', 'Credit note prefix')),
+                    const SizedBox(width: 16),
+                    SizedBox(
+                        width: 180,
+                        child: field('cnNext', 'Next credit note',
+                            validator: (v) => whole(v, min: 1))),
+                  ]),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text('Next credit note: $nextCredit',
                         style: Theme.of(context).textTheme.bodySmall),
                   ),
                   field('terms', 'Payment terms in days',

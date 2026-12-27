@@ -15,9 +15,13 @@ const timesheetColumns = ['Project', 'Date', 'User', 'Activity', 'Comment', 'Hou
 ///
 /// Cells hold plain values, not formulas, so every viewer (and a preview
 /// that doesn't calculate) shows the same total as the invoice.
+///
+/// With [stamp], every part of the file gets that time instead of the clock,
+/// so the same timesheet always gives the same bytes (issued invoices).
 Uint8List buildTimesheetXlsx({
   required String userName,
   required List<TimeEntry> entries,
+  DateTime? stamp,
 }) {
   final excel = Excel.createExcel();
   final defaultName = excel.getDefaultSheet() ?? 'Sheet1';
@@ -73,5 +77,46 @@ Uint8List buildTimesheetXlsx({
   if (bytes == null) {
     throw StateError('Could not build the timesheet file');
   }
-  return Uint8List.fromList(bytes);
+  final out = Uint8List.fromList(bytes);
+  return stamp == null ? out : stampZipTimes(out, stamp);
 }
+
+/// Sets the modification time of every entry of a zip file (an .xlsx is
+/// one) to [when] in UTC, in both the local headers and the central directory.
+/// Only those four bytes per header change.
+Uint8List stampZipTimes(Uint8List zip, DateTime when) {
+  final stamp = when.toUtc();
+  final d = ByteData.sublistView(zip);
+  final time = (stamp.hour << 11) | (stamp.minute << 5) | (stamp.second ~/ 2);
+  final date = ((stamp.year - 1980).clamp(0, 127) << 9) | (stamp.month << 5) | stamp.day;
+  // End of central directory: signature 0x06054b50, searched from the end.
+  var eocd = -1;
+  for (var i = zip.length - 22; i >= 0 && i >= zip.length - 22 - 0xFFFF; i--) {
+    if (d.getUint32(i, Endian.little) == 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw const FormatException('Not a zip file');
+  final count = d.getUint16(eocd + 10, Endian.little);
+  var at = d.getUint32(eocd + 16, Endian.little);
+  for (var n = 0; n < count; n++) {
+    if (d.getUint32(at, Endian.little) != 0x02014b50) {
+      throw const FormatException('Bad zip central directory');
+    }
+    d.setUint16(at + 12, time, Endian.little);
+    d.setUint16(at + 14, date, Endian.little);
+    final local = d.getUint32(at + 42, Endian.little);
+    if (d.getUint32(local, Endian.little) != 0x04034b50) {
+      throw const FormatException('Bad zip local header');
+    }
+    d.setUint16(local + 10, time, Endian.little);
+    d.setUint16(local + 12, date, Endian.little);
+    at += 46 +
+        d.getUint16(at + 28, Endian.little) +
+        d.getUint16(at + 30, Endian.little) +
+        d.getUint16(at + 32, Endian.little);
+  }
+  return zip;
+}
+

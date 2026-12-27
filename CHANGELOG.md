@@ -3,7 +3,30 @@
 All notable changes to Monthtally. Versions follow `version:` in
 `pubspec.yaml`; a `v<version>` tag builds a draft release.
 
-## 1.0.0 (unreleased)
+## 1.1.0 (unreleased)
+
+### Invoice locking
+- Invoices start as drafts (the PDF says DRAFT) and are locked when issued:
+  a snapshot of everything printed on them is kept, the final files are made
+  from it and their SHA-256 is stored.
+- Issued invoices can't be made again or deleted; changes to clients, rates,
+  your details or hours don't touch them. A warning comes first when you
+  change hours in an invoiced month.
+- Credit notes (`CN-` series) cancel an issued invoice in full; the month can
+  then be invoiced again.
+- Numbers are never reused: a used number is skipped, and only the newest
+  draft can be discarded (its number goes back).
+- Check and restore files: an issued file that is missing or changed is made
+  again from the snapshot, byte for byte. Uploads check the files first.
+- Data format 2. The first start keeps a copy of the old data file (`.v1`),
+  makes uploaded invoices issued and the rest drafts.
+
+### Layout
+- Invoice layout measured from INV-000039 and matched to a fraction of a
+  point (sizes, colours, positions, signature space), with a layout test.
+- Timesheet hours in General format, as in the timesheets used before.
+
+## 1.0.0 (2026-12-27)
 
 First version.
 
@@ -21,9 +44,6 @@ First version.
   Development line of hours × rate, Sub Total, Total, Balance Due, optional
   signature image. Ubuntu font bundled so ₹ prints everywhere.
 - Invoice numbers `INV-` + 6 digits, carrying on from a number you set.
-- Invoice layout measured from INV-000039 and matched to a fraction of a
-  point (sizes, colours, positions, signature space), with a layout test.
-- Timesheet hours in General format, as in the timesheets used before.
 
 ### Proton Drive
 - Uploads both files with Proton's `proton-drive` CLI (0.8.0 or newer,
