@@ -21,6 +21,9 @@ First version.
   Development line of hours × rate, Sub Total, Total, Balance Due, optional
   signature image. Ubuntu font bundled so ₹ prints everywhere.
 - Invoice numbers `INV-` + 6 digits, carrying on from a number you set.
+- Invoice layout measured from INV-000039 and matched to a fraction of a
+  point (sizes, colours, positions, signature space), with a layout test.
+- Timesheet hours in General format, as in the timesheets used before.
 
 ### Proton Drive
 - Uploads both files with Proton's `proton-drive` CLI (0.8.0 or newer,
