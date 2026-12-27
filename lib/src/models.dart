@@ -86,6 +86,8 @@ class Settings {
     this.invoicePrefix = 'INV-',
     this.invoiceNumberDigits = 6,
     this.nextInvoiceNumber = 1,
+    this.creditNotePrefix = 'CN-',
+    this.nextCreditNoteNumber = 1,
     this.paymentTermsDays = 15,
     this.defaultCurrency = 'INR',
     this.timesheetUserName = '',
@@ -113,6 +115,11 @@ class Settings {
   /// The number the next new invoice gets. Set it once to carry on from an
   /// older system (e.g. 40 after INV-000039).
   int nextInvoiceNumber;
+
+  /// Credit notes have their own series, e.g. `CN-000001`, with the same
+  /// number of digits as invoices.
+  String creditNotePrefix;
+  int nextCreditNoteNumber;
 
   /// Printed as "Net 15"; the due date is the invoice date plus this.
   int paymentTermsDays;
@@ -157,6 +164,8 @@ class Settings {
         'invoicePrefix': invoicePrefix,
         'invoiceNumberDigits': invoiceNumberDigits,
         'nextInvoiceNumber': nextInvoiceNumber,
+        'creditNotePrefix': creditNotePrefix,
+        'nextCreditNoteNumber': nextCreditNoteNumber,
         'paymentTermsDays': paymentTermsDays,
         'defaultCurrency': defaultCurrency,
         'timesheetUserName': timesheetUserName,
@@ -181,6 +190,8 @@ class Settings {
       invoicePrefix: j['invoicePrefix'] as String? ?? 'INV-',
       invoiceNumberDigits: i('invoiceNumberDigits', 6).clamp(1, 12),
       nextInvoiceNumber: i('nextInvoiceNumber', 1).clamp(1, 1 << 40),
+      creditNotePrefix: j['creditNotePrefix'] as String? ?? 'CN-',
+      nextCreditNoteNumber: i('nextCreditNoteNumber', 1).clamp(1, 1 << 40),
       paymentTermsDays: i('paymentTermsDays', 15),
       defaultCurrency: j['defaultCurrency'] as String? ?? 'INR',
       timesheetUserName: j['timesheetUserName'] as String? ?? '',
@@ -321,8 +332,16 @@ class TimeEntry {
       );
 }
 
-/// One invoice the app has made: which client and month, its number, and
-/// where its files are.
+/// An invoice, or a credit note that cancels one.
+enum InvoiceKind { invoice, creditNote }
+
+/// A draft can be made again or discarded. Once issued, an invoice is locked:
+/// its contents are fixed in [InvoiceRecord.snapshot], its files are kept
+/// with their SHA-256, and it is corrected only by a credit note.
+enum InvoiceStatus { draft, issued }
+
+/// One invoice or credit note the app has made: which client and month, its
+/// number, where its files are and, once issued, what it says.
 class InvoiceRecord {
   InvoiceRecord({
     required this.number,
@@ -337,6 +356,15 @@ class InvoiceRecord {
     required this.invoicePath,
     this.uploadedAt,
     this.uploadedTo = '',
+    this.kind = InvoiceKind.invoice,
+    this.status = InvoiceStatus.draft,
+    this.issuedAt,
+    this.snapshot,
+    this.pdfSha256 = '',
+    this.timesheetSha256 = '',
+    this.creditFor = '',
+    this.creditedBy = '',
+    this.migrated = false,
   })  : issueDate = dateOnly(issueDate),
         dueDate = dateOnly(dueDate);
 
@@ -348,6 +376,8 @@ class InvoiceRecord {
   DateTime dueDate;
   String currency;
   double total;
+
+  /// Empty for a credit note, which has no timesheet.
   String timesheetPath;
   String invoicePath;
 
@@ -355,8 +385,41 @@ class InvoiceRecord {
   DateTime? uploadedAt;
   String uploadedTo;
 
+  InvoiceKind kind;
+  InvoiceStatus status;
+
+  /// When it was issued (date and time).
+  DateTime? issuedAt;
+
+  /// Everything printed on it, fixed when it was issued (JSON, see
+  /// `locking.dart`). Null for a draft.
+  Map<String, Object?>? snapshot;
+
+  /// SHA-256 of the files as issued, in hex.
+  String pdfSha256;
+  String timesheetSha256;
+
+  /// For a credit note: the invoice number it cancels.
+  String creditFor;
+
+  /// For an invoice: the credit note that cancelled it, if any.
+  String creditedBy;
+
+  /// Issued before invoices were locked: the app took its snapshot when it
+  /// moved your data to the new format, from the data at that time.
+  bool migrated;
+
+  bool get isDraft => status == InvoiceStatus.draft;
+  bool get isIssued => status == InvoiceStatus.issued;
+  bool get isCreditNote => kind == InvoiceKind.creditNote;
+
+  /// An issued invoice that no credit note has cancelled.
+  bool get isActiveInvoice => !isCreditNote && creditedBy.isEmpty;
+
   Map<String, Object?> toJson() => {
         'number': number,
+        'kind': kind.name,
+        'status': status.name,
         'clientId': clientId,
         'year': year,
         'month': month,
@@ -368,24 +431,42 @@ class InvoiceRecord {
         'invoicePath': invoicePath,
         'uploadedAt': uploadedAt?.toUtc().toIso8601String(),
         'uploadedTo': uploadedTo,
+        'issuedAt': issuedAt?.toUtc().toIso8601String(),
+        'snapshot': snapshot,
+        'pdfSha256': pdfSha256,
+        'timesheetSha256': timesheetSha256,
+        'creditFor': creditFor,
+        'creditedBy': creditedBy,
+        'migrated': migrated,
       };
 
-  factory InvoiceRecord.fromJson(Map<String, Object?> j) => InvoiceRecord(
-        number: j['number'] as String,
-        clientId: j['clientId'] as String,
-        year: (j['year'] as num).toInt(),
-        month: (j['month'] as num).toInt(),
-        issueDate: dateFromJson(j['issueDate'] as String),
-        dueDate: dateFromJson(j['dueDate'] as String),
-        currency: j['currency'] as String? ?? 'INR',
-        total: _toDouble(j['total']),
-        timesheetPath: j['timesheetPath'] as String? ?? '',
-        invoicePath: j['invoicePath'] as String? ?? '',
-        uploadedAt: j['uploadedAt'] is String
-            ? DateTime.tryParse(j['uploadedAt'] as String)?.toLocal()
-            : null,
-        uploadedTo: j['uploadedTo'] as String? ?? '',
-      );
+  factory InvoiceRecord.fromJson(Map<String, Object?> j) {
+    DateTime? time(String k) =>
+        j[k] is String ? DateTime.tryParse(j[k] as String)?.toLocal() : null;
+    return InvoiceRecord(
+      number: j['number'] as String,
+      kind: InvoiceKind.values.asNameMap()[j['kind']] ?? InvoiceKind.invoice,
+      status: InvoiceStatus.values.asNameMap()[j['status']] ?? InvoiceStatus.draft,
+      clientId: j['clientId'] as String,
+      year: (j['year'] as num).toInt(),
+      month: (j['month'] as num).toInt(),
+      issueDate: dateFromJson(j['issueDate'] as String),
+      dueDate: dateFromJson(j['dueDate'] as String),
+      currency: j['currency'] as String? ?? 'INR',
+      total: _toDouble(j['total']),
+      timesheetPath: j['timesheetPath'] as String? ?? '',
+      invoicePath: j['invoicePath'] as String? ?? '',
+      uploadedAt: time('uploadedAt'),
+      uploadedTo: j['uploadedTo'] as String? ?? '',
+      issuedAt: time('issuedAt'),
+      snapshot: j['snapshot'] is Map ? (j['snapshot'] as Map).cast<String, Object?>() : null,
+      pdfSha256: j['pdfSha256'] as String? ?? '',
+      timesheetSha256: j['timesheetSha256'] as String? ?? '',
+      creditFor: j['creditFor'] as String? ?? '',
+      creditedBy: j['creditedBy'] as String? ?? '',
+      migrated: j['migrated'] as bool? ?? false,
+    );
+  }
 }
 
 /// Everything the app keeps, saved as one JSON file.
@@ -400,7 +481,13 @@ class AppData {
         entries = entries ?? [],
         invoices = invoices ?? [];
 
-  static const formatVersion = 1;
+  /// 2: invoices have a status (draft or issued), issued ones a snapshot and
+  /// file hashes, and there are credit notes. Version 1 files are moved over
+  /// when the app loads them (see `locking.dart`).
+  static const formatVersion = 2;
+
+  /// The format version of the file this was read from.
+  int loadedFormatVersion = formatVersion;
 
   Settings settings;
   List<Client> clients;
@@ -434,6 +521,6 @@ class AppData {
       clients: list('clients', Client.fromJson),
       entries: list('entries', TimeEntry.fromJson),
       invoices: list('invoices', InvoiceRecord.fromJson),
-    );
+    )..loadedFormatVersion = version;
   }
 }

@@ -110,16 +110,14 @@ void main() {
     expect(c.settings.nextInvoiceNumber, 40);
   });
 
-  test('making the same month again keeps its number and dates', () async {
+  test('making the same month\'s draft again keeps its number and dates', () async {
     final first = await c.generate('client1', nov);
-    first.uploadedAt = DateTime(2026, 12, 3);
     await c.saveEntry(TimeEntry(clientId: 'client1', date: DateTime(2026, 11, 5), hours: 2));
     final again = await c.generate('client1', nov);
     expect(again.number, 'INV-000040');
     expect(again.issueDate, first.issueDate);
     expect(again.dueDate, first.dueDate);
     expect(again.total, 12.5 * 480);
-    expect(again.uploadedAt, isNull, reason: 'changed files must be uploaded again');
     expect(c.data.invoices, hasLength(1));
     expect(c.settings.nextInvoiceNumber, 41);
   });
@@ -180,7 +178,7 @@ void main() {
   });
 
   test('upload creates the client/month folder, sends both files, records it', () async {
-    final r = await c.generate('client1', nov);
+    final r = await c.issue(await c.generate('client1', nov));
     final result = await c.upload(r);
     expect(result.ok, isTrue);
     const remote = '/my-files/Invoices/Example-Energy-Pvt.-Ltd/2026-11';
@@ -192,7 +190,7 @@ void main() {
   });
 
   test('a failed upload is not recorded as uploaded', () async {
-    final r = await c.generate('client1', nov);
+    final r = await c.issue(await c.generate('client1', nov));
     fake.result = const UploadResult(
         uploaded: 1, skipped: 0, failures: [UploadFailure('INV-000040.pdf', 'quota')]);
     final result = await c.upload(r);
@@ -201,7 +199,7 @@ void main() {
   });
 
   test('upload refuses when a file is gone', () async {
-    final r = await c.generate('client1', nov);
+    final r = await c.issue(await c.generate('client1', nov));
     File(r.invoicePath).deleteSync();
     await expectLater(c.upload(r), throwsA(isA<UploadException>()));
     expect(fake.uploads, isEmpty);
@@ -250,7 +248,7 @@ void main() {
   });
 
   test('the upload tool is checked once, and a too-old CLI stops the upload', () async {
-    final r = await c.generate('client1', nov);
+    final r = await c.issue(await c.generate('client1', nov));
     await c.checkUploadTool();
     await c.checkUploadTool();
     expect(fake.toolChecks, 1);
@@ -298,4 +296,6 @@ class _BrokenStore implements DataStore {
   Future<AppData> load() async => throw const FormatException('bad file');
   @override
   Future<void> save(AppData data) async => fail('must not save');
+  @override
+  Future<void> keepCopy(String suffix) async => fail('must not copy');
 }

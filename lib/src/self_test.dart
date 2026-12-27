@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'app_controller.dart';
 import 'billing.dart';
 import 'export/invoice_pdf.dart';
+import 'locking.dart';
 import 'models.dart';
 import 'store.dart';
 import 'upload/uploader.dart';
@@ -88,7 +89,10 @@ Future<List<String>> runSelfChecks(AppController c, Directory out) async {
     );
   }
 
-  final r = await c.generate(client.id, const Period(2026, 11));
+  final draft = await c.generate(client.id, const Period(2026, 11));
+  check(draft.isDraft, 'draft made');
+  final r = await c.issue(draft);
+  check(r.isIssued && r.snapshot != null, 'invoice issued with a snapshot');
   check(r.number == 'INV-000040', 'invoice number INV-000040');
   check(r.total == 5040, 'total 10.5 h x 480 = 5040');
 
@@ -107,6 +111,10 @@ Future<List<String>> runSelfChecks(AppController c, Directory out) async {
     header.join(',') == 'Project,Date,User,Activity,Comment,Hours',
     'timesheet has the six columns',
   );
+
+  final files = await c.checkFiles(r);
+  check(files.pdf == FileCheck.ok && files.timesheet == FileCheck.ok,
+      'issued files match their stored SHA-256');
 
   final saved = await JsonFileStore(File(c.store.location)).load();
   check(saved.clients.any((x) => x.id == client.id), 'client saved to the data file');

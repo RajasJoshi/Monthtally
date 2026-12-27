@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'billing.dart';
 import 'export/invoice_pdf.dart';
 import 'export/timesheet_xlsx.dart';
+import 'locking.dart';
 import 'models.dart';
 import 'store.dart';
 import 'upload/proton_drive_cli.dart';
@@ -86,8 +87,27 @@ class AppController extends ChangeNotifier {
       loadError = '$e';
       data = AppData();
     }
+    if (loadError == null && data.loadedFormatVersion < AppData.formatVersion) {
+      await _moveToCurrentFormat();
+    }
     loaded = true;
     notifyListeners();
+  }
+
+  /// Moves an older data file to the current format, keeping a copy of the
+  /// old file (`<data file>.v1`) first.
+  Future<void> _moveToCurrentFormat() async {
+    final from = data.loadedFormatVersion;
+    await store.keepCopy('.v$from');
+    final issued = await migrateToV2(data);
+    final drafts = data.invoices.where((r) => r.isDraft).length;
+    await store.save(data);
+    if (data.invoices.isEmpty) return;
+    final notice = 'Invoices are now locked once issued. '
+        '$issued uploaded invoice(s) are issued and locked; '
+        '$drafts not yet uploaded are drafts for you to check and issue. '
+        'A copy of the old data file is next to it, ending in .v$from.';
+    startupNotice = startupNotice == null ? notice : '$startupNotice $notice';
   }
 
   Future<void> _save() async {
@@ -225,20 +245,69 @@ class AppController extends ChangeNotifier {
 
   // ---- Invoices ----
 
+  Iterable<String> get _usedNumbers => data.invoices.map((r) => r.number);
+
+  InvoiceRecord? invoiceByNumber(String number) {
+    for (final r in data.invoices) {
+      if (r.number == number) return r;
+    }
+    return null;
+  }
+
+  /// The month's current invoice: a draft, or an issued invoice that no
+  /// credit note has cancelled. Null when there is none.
   InvoiceRecord? invoiceFor(String clientId, Period period) {
     for (final i in data.invoices) {
-      if (i.clientId == clientId && i.year == period.year && i.month == period.month) {
+      if (i.clientId == clientId &&
+          i.year == period.year &&
+          i.month == period.month &&
+          i.isActiveInvoice) {
         return i;
       }
     }
     return null;
   }
 
+  /// Every invoice and credit note for the month, oldest first.
+  List<InvoiceRecord> invoicesFor(String clientId, Period period) => [
+        for (final i in data.invoices)
+          if (i.clientId == clientId && i.year == period.year && i.month == period.month) i,
+      ];
+
   List<InvoiceRecord> get invoicesNewestFirst => data.invoices.toList()
     ..sort((a, b) {
       final c = Period(b.year, b.month).compareTo(Period(a.year, a.month));
-      return c != 0 ? c : b.number.compareTo(a.number);
+      if (c != 0) return c;
+      if (a.isCreditNote != b.isCreditNote) return a.isCreditNote ? -1 : 1;
+      return b.number.compareTo(a.number);
     });
+
+  /// The issued invoice that already bills [date]'s month for this client, if
+  /// any. Changing hours in that month doesn't change the invoice, so the
+  /// app warns first.
+  InvoiceRecord? issuedInvoiceCovering(String clientId, DateTime date) {
+    final r = invoiceFor(clientId, Period.of(date));
+    return r != null && r.isIssued ? r : null;
+  }
+
+  /// The snapshot of an issued invoice or credit note.
+  InvoiceSnapshot? snapshotOf(InvoiceRecord r) =>
+      r.snapshot == null ? null : InvoiceSnapshot.fromJson(r.snapshot!);
+
+  /// Hours on an issued invoice and hours logged for its month now, when
+  /// they differ.
+  ({double issued, double now})? hoursChangedSinceIssue(InvoiceRecord r) {
+    final snap = snapshotOf(r);
+    if (snap == null || r.isCreditNote) return null;
+    final issued = snap.totals.totalHours;
+    final now = round2(entriesFor(r.clientId, Period(r.year, r.month))
+        .fold<double>(0, (sum, e) => sum + e.hours));
+    return issued == now ? null : (issued: issued, now: now);
+  }
+
+  /// The client name an invoice was made out to (the snapshot's, once issued).
+  String clientNameOf(InvoiceRecord r) =>
+      snapshotOf(r)?.client.name ?? clientById(r.clientId)?.name ?? 'Deleted client';
 
   /// The invoice number and dates a new invoice for [period] would get.
   ({String number, DateTime issue, DateTime due}) previewInvoice(
@@ -249,7 +318,7 @@ class AppController extends ChangeNotifier {
     }
     final issue = issueDateFor(period, clock());
     return (
-      number: peekInvoiceNumber(settings),
+      number: peekInvoiceNumber(settings, _usedNumbers),
       issue: issue,
       due: dueDateFor(issue, settings.paymentTermsDays),
     );
@@ -266,23 +335,29 @@ class AppController extends ChangeNotifier {
     return f.readAsBytes();
   }
 
-  /// Makes (or remakes) the Excel timesheet and PDF invoice for one client
-  /// and month. A month that already has an invoice keeps its number, so a
-  /// corrected invoice replaces the old one rather than taking a new number.
-  /// [issueDate] sets the invoice date (and with it the due date); without it
-  /// a new invoice is dated today (never before the month's last day) and a
-  /// remade one keeps its dates.
+  /// Makes (or makes again) the draft Excel timesheet and PDF invoice for
+  /// one client and month. The PDF says DRAFT until you issue it. A draft
+  /// keeps its number when made again. [issueDate] sets the invoice date
+  /// (and with it the due date); without it a new draft is dated today
+  /// (never before the month's last day) and a remade one keeps its dates.
+  ///
+  /// A month whose invoice is issued is locked: this throws, and the way to
+  /// change it is a credit note, then a new invoice.
   Future<InvoiceRecord> generate(String clientId, Period period,
       {DateTime? issueDate}) async {
     final client = clientById(clientId);
     if (client == null) throw StateError('Client not found');
+    final existing = invoiceFor(clientId, period);
+    if (existing != null && existing.isIssued) {
+      throw StateError('${existing.number} is issued and locked. To change it, make a '
+          'credit note for it on the Invoices page, then a new invoice for ${period.label}.');
+    }
     final entries = entriesFor(clientId, period);
     if (entries.isEmpty) {
       throw StateError('There are no hours for ${client.name} in ${period.label}.');
     }
 
-    final existing = invoiceFor(clientId, period);
-    final number = existing?.number ?? peekInvoiceNumber(settings);
+    final number = existing?.number ?? peekInvoiceNumber(settings, _usedNumbers);
     final issue = issueDate != null
         ? dateOnly(issueDate)
         : existing?.issueDate ?? issueDateFor(period, clock());
@@ -290,34 +365,23 @@ class AppController extends ChangeNotifier {
         ? existing.dueDate
         : dueDateFor(issue, settings.paymentTermsDays);
 
-    final files = outputFilesFor(outputDir, period, client, number);
-    final xlsx = buildTimesheetXlsx(
-      userName: settings.userNameForTimesheet,
+    final snap = InvoiceSnapshot.capture(
+      number: number,
+      settings: settings,
+      client: client,
       entries: entries,
+      period: period,
+      issueDate: issue,
+      dueDate: due,
+      issuedAt: clock(),
+      signature: await _signature(),
     );
-    final pdf = await buildInvoicePdf(
-      InvoiceDocument(
-        title: settings.invoiceTitle.trim().isEmpty ? 'INVOICE' : settings.invoiceTitle.trim(),
-        number: number,
-        issueDate: issue,
-        dueDate: due,
-        termsDays: due.difference(issue).inDays,
-        period: period,
-        business: settings.business,
-        client: client,
-        entries: entries,
-        signature: await _signature(),
-        notes: settings.invoiceNotes,
-      ),
-      await fontLoader(),
-    );
+    final files = outputFilesFor(outputDir, period, client, number);
+    await _writeFiles(files,
+        timesheet: _timesheetBytes(snap, draft: true),
+        pdf: await buildInvoicePdf(snap.toDocument(draft: true), await fontLoader()));
 
-    await Directory(files.folder).create(recursive: true);
-    await _keepOldCopies(files);
-    await _writeAtomic(files.timesheet, xlsx);
-    await _writeAtomic(files.invoice, pdf);
-
-    final total = InvoiceTotals.compute(client, entries).total;
+    final total = snap.totals.total;
     final InvoiceRecord record;
     if (existing != null) {
       record = existing
@@ -326,13 +390,10 @@ class AppController extends ChangeNotifier {
         ..currency = client.currency
         ..total = total
         ..timesheetPath = files.timesheet
-        ..invoicePath = files.invoice
-        // The files changed, so they need uploading again.
-        ..uploadedAt = null
-        ..uploadedTo = '';
+        ..invoicePath = files.invoice;
     } else {
       // Only now, with both files written, is the number used up.
-      takeInvoiceNumber(settings);
+      takeInvoiceNumber(settings, _usedNumbers);
       record = InvoiceRecord(
         number: number,
         clientId: clientId,
@@ -351,7 +412,208 @@ class AppController extends ChangeNotifier {
     return record;
   }
 
-  /// Files already issued are records: before they are made again, the old
+  /// Issues a draft: fixes everything it says in a snapshot, makes the final
+  /// timesheet and PDF from that snapshot (without DRAFT), stores their
+  /// SHA-256 and locks it. The draft files move to `superseded/`.
+  Future<InvoiceRecord> issue(InvoiceRecord draft) async {
+    if (!draft.isDraft) throw StateError('${draft.number} is already issued.');
+    final client = clientById(draft.clientId);
+    if (client == null) throw StateError('The client of ${draft.number} was deleted.');
+    final period = Period(draft.year, draft.month);
+    final entries = entriesFor(draft.clientId, period);
+    if (entries.isEmpty) {
+      throw StateError('There are no hours for ${client.name} in ${period.label}.');
+    }
+    final snap = InvoiceSnapshot.capture(
+      number: draft.number,
+      settings: settings,
+      client: client,
+      entries: entries,
+      period: period,
+      issueDate: draft.issueDate,
+      dueDate: draft.dueDate,
+      // Whole seconds, so the stamped PDF can be made again exactly.
+      issuedAt: DateTime.fromMillisecondsSinceEpoch(
+          clock().millisecondsSinceEpoch ~/ 1000 * 1000),
+      signature: await _signature(),
+    );
+    final xlsx = _timesheetBytes(snap);
+    final pdf = await buildInvoicePdf(snap.toDocument(), await fontLoader());
+    final files = outputFilesFor(outputDir, period, client, draft.number);
+    await _writeFiles(files, timesheet: xlsx, pdf: pdf);
+    draft
+      ..status = InvoiceStatus.issued
+      ..issuedAt = snap.issuedAt
+      ..snapshot = snap.toJson()
+      ..currency = client.currency
+      ..total = snap.totals.total
+      ..timesheetPath = files.timesheet
+      ..invoicePath = files.invoice
+      ..pdfSha256 = sha256Hex(pdf)
+      ..timesheetSha256 = sha256Hex(xlsx)
+      ..uploadedAt = null
+      ..uploadedTo = '';
+    await _save();
+    return draft;
+  }
+
+  /// Throws unless [draft] can be discarded: only a draft, and only the last
+  /// number given out, so numbers are never skipped or used twice.
+  void checkCanDiscard(InvoiceRecord draft) {
+    if (!draft.isDraft) {
+      throw StateError('${draft.number} is issued; it is never deleted. '
+          'To cancel it, make a credit note.');
+    }
+    final copy = Settings.fromJson(settings.toJson());
+    if (!giveBackInvoiceNumber(copy, draft.number)) {
+      throw StateError('${draft.number} can\'t be discarded, because a later number was '
+          'given out after it and invoice numbers never have gaps. Issue it, or make it '
+          'again with the right hours.');
+    }
+  }
+
+  /// Discards a draft and gives its number back. Its files move to
+  /// `superseded/`, like every file the app replaces.
+  Future<void> discardDraft(InvoiceRecord draft) async {
+    checkCanDiscard(draft);
+    giveBackInvoiceNumber(settings, draft.number);
+    final client = clientById(draft.clientId);
+    if (client != null) {
+      await _keepOldCopies(
+          outputFilesFor(outputDir, Period(draft.year, draft.month), client, draft.number));
+    }
+    data.invoices.remove(draft);
+    await _save();
+  }
+
+  /// Cancels an issued invoice in full with a credit note (`CN-` series),
+  /// made from the invoice's snapshot. The month can then be invoiced again.
+  Future<InvoiceRecord> creditNote(InvoiceRecord invoice, {String reason = ''}) async {
+    final snap = snapshotOf(invoice);
+    if (!invoice.isIssued || invoice.isCreditNote || snap == null) {
+      throw StateError('Only an issued invoice can get a credit note.');
+    }
+    if (invoice.creditedBy.isNotEmpty) {
+      throw StateError('${invoice.number} is already cancelled by ${invoice.creditedBy}.');
+    }
+    final number = peekCreditNoteNumber(settings, _usedNumbers);
+    final now = DateTime.fromMillisecondsSinceEpoch(
+        clock().millisecondsSinceEpoch ~/ 1000 * 1000);
+    final cn = InvoiceSnapshot.creditNoteFor(snap,
+        number: number, issueDate: dateOnly(now), issuedAt: now, reason: reason);
+    final pdf = await buildInvoicePdf(cn.toDocument(), await fontLoader());
+    final folder = p.dirname(invoice.invoicePath);
+    final path = p.join(folder, '${safeFileName(number)}.pdf');
+    await Directory(folder).create(recursive: true);
+    await _writeAtomic(path, pdf);
+    takeCreditNoteNumber(settings, _usedNumbers);
+    final record = InvoiceRecord(
+      number: number,
+      kind: InvoiceKind.creditNote,
+      status: InvoiceStatus.issued,
+      clientId: invoice.clientId,
+      year: invoice.year,
+      month: invoice.month,
+      issueDate: cn.issueDate,
+      dueDate: cn.dueDate,
+      currency: invoice.currency,
+      total: cn.totals.total,
+      timesheetPath: '',
+      invoicePath: path,
+      issuedAt: now,
+      snapshot: cn.toJson(),
+      pdfSha256: sha256Hex(pdf),
+      creditFor: invoice.number,
+    );
+    data.invoices.add(record);
+    invoice.creditedBy = number;
+    await _save();
+    return record;
+  }
+
+  /// Compares an issued record's files with the SHA-256 stored at issue.
+  Future<({FileCheck pdf, FileCheck timesheet})> checkFiles(InvoiceRecord r) async {
+    Future<FileCheck> one(String path, String hash) async {
+      if (!r.isIssued || hash.isEmpty) return FileCheck.notIssued;
+      if (path.isEmpty) return FileCheck.ok;
+      if (!await File(path).exists()) return FileCheck.missing;
+      return await sha256OfFile(path) == hash ? FileCheck.ok : FileCheck.changed;
+    }
+
+    return (
+      pdf: await one(r.invoicePath, r.pdfSha256),
+      timesheet: r.isCreditNote
+          ? FileCheck.ok
+          : await one(r.timesheetPath, r.timesheetSha256),
+    );
+  }
+
+  /// Makes an issued record's missing or changed files again from its
+  /// snapshot. A file that comes out byte for byte as issued (same SHA-256)
+  /// goes back in its place; otherwise the new copy is saved next to it with
+  /// "(re-made)" in its name and the stored hash is left as it was. A
+  /// changed file is first moved to `superseded/`. Returns what it did.
+  Future<List<String>> restoreFiles(InvoiceRecord r) async {
+    final snap = snapshotOf(r);
+    if (!r.isIssued || snap == null) throw StateError('${r.number} is not issued.');
+    final check = await checkFiles(r);
+    final done = <String>[];
+    Future<void> one(String path, String hash, FileCheck state, Uint8List bytes) async {
+      if (state == FileCheck.ok || state == FileCheck.notIssued || path.isEmpty) return;
+      if (state == FileCheck.changed) await _moveAside(path);
+      if (sha256Hex(bytes) == hash) {
+        await Directory(p.dirname(path)).create(recursive: true);
+        await _writeAtomic(path, bytes);
+        done.add('${p.basename(path)} restored exactly as issued.');
+      } else {
+        final ext = p.extension(path);
+        final copy = '${p.withoutExtension(path)} (re-made)$ext';
+        await _writeAtomic(copy, bytes);
+        done.add('${p.basename(path)} couldn\'t be made byte for byte as issued; '
+            'a new copy from the record is in ${p.basename(copy)}.');
+      }
+    }
+
+    await one(r.invoicePath, r.pdfSha256, check.pdf,
+        await buildInvoicePdf(snap.toDocument(), await fontLoader()));
+    if (!r.isCreditNote) {
+      await one(r.timesheetPath, r.timesheetSha256, check.timesheet, _timesheetBytes(snap));
+    }
+    return done;
+  }
+
+  Uint8List _timesheetBytes(InvoiceSnapshot snap, {bool draft = false}) => buildTimesheetXlsx(
+        userName: snap.timesheetUserName,
+        entries: snap.entries,
+        stamp: draft ? null : snap.issuedAt,
+      );
+
+  Future<void> _writeFiles(OutputFiles files,
+      {required Uint8List timesheet, required Uint8List pdf}) async {
+    await Directory(files.folder).create(recursive: true);
+    await _keepOldCopies(files);
+    await _writeAtomic(files.timesheet, timesheet);
+    await _writeAtomic(files.invoice, pdf);
+  }
+
+  /// Moves one file to `superseded/<date_time>/` in its folder.
+  Future<void> _moveAside(String path) async {
+    final folder = p.dirname(path);
+    final dir = await _newSupersededDir(folder);
+    await File(path).rename(p.join(dir.path, p.basename(path)));
+  }
+
+  Future<Directory> _newSupersededDir(String folder) async {
+    final stamp = DateFormat('yyyy-MM-dd_HHmmss', 'en_US').format(clock());
+    var dir = Directory(p.join(folder, 'superseded', stamp));
+    for (var n = 2; await dir.exists(); n++) {
+      dir = Directory(p.join(folder, 'superseded', '${stamp}_$n'));
+    }
+    await dir.create(recursive: true);
+    return dir;
+  }
+
+  /// Files already made are records: before they are made again, the old
   /// ones move to `superseded/<date_time>/` in the same folder. Nothing the
   /// app made is ever deleted.
   Future<void> _keepOldCopies(OutputFiles files) async {
@@ -360,12 +622,7 @@ class AppController extends ChangeNotifier {
         if (await File(path).exists()) File(path),
     ];
     if (old.isEmpty) return;
-    final stamp = DateFormat('yyyy-MM-dd_HHmmss', 'en_US').format(clock());
-    var dir = Directory(p.join(files.folder, 'superseded', stamp));
-    for (var n = 2; await dir.exists(); n++) {
-      dir = Directory(p.join(files.folder, 'superseded', '${stamp}_$n'));
-    }
-    await dir.create(recursive: true);
+    final dir = await _newSupersededDir(files.folder);
     for (final f in old) {
       await f.rename(p.join(dir.path, p.basename(f.path)));
     }
@@ -377,15 +634,25 @@ class AppController extends ChangeNotifier {
     await tmp.rename(path);
   }
 
-  /// Sends both files of [record] to the configured Proton Drive folder.
+  /// Sends an issued invoice's two files (a credit note's PDF) to the
+  /// configured Proton Drive folder, after checking they are as issued.
   Future<UploadResult> upload(InvoiceRecord record) async {
-    final files = [record.timesheetPath, record.invoicePath];
+    if (!record.isIssued) {
+      throw UploadException('${record.number} is a draft. Issue it before uploading.');
+    }
+    final files = [if (!record.isCreditNote) record.timesheetPath, record.invoicePath];
     for (final f in files) {
       if (!await File(f).exists()) {
-        throw UploadException('$f is missing. Make the files again first.');
+        throw UploadException('${p.basename(f)} is missing. Use "Restore files" on the '
+            'Invoices page to make it again from the record.');
       }
     }
-    final client = clientById(record.clientId);
+    final check = await checkFiles(record);
+    if (check.pdf == FileCheck.changed || check.timesheet == FileCheck.changed) {
+      throw UploadException('A file of ${record.number} has changed since it was issued. '
+          'Use "Restore files" on the Invoices page to put back the issued version.');
+    }
+    final client = snapshotOf(record)?.client ?? clientById(record.clientId);
     if (client == null) {
       throw UploadException('The client of ${record.number} was deleted.');
     }

@@ -8,6 +8,10 @@ abstract interface class DataStore {
   Future<AppData> load();
   Future<void> save(AppData data);
   String get location;
+
+  /// Keeps a copy of the file as it is now, next to it with [suffix] added,
+  /// unless that copy already exists. Used before moving to a new format.
+  Future<void> keepCopy(String suffix);
 }
 
 /// Keeps everything in one JSON file. Each save writes a temporary file and
@@ -46,11 +50,22 @@ class JsonFileStore implements DataStore {
     }
     await tmp.rename(file.path);
   }
+
+  @override
+  Future<void> keepCopy(String suffix) async {
+    final copy = File('${file.path}$suffix');
+    if (await file.exists() && !await copy.exists()) await file.copy(copy.path);
+  }
 }
 
 /// For tests.
 class MemoryStore implements DataStore {
   MemoryStore([AppData? data]) : _json = data == null ? null : jsonEncode(data.toJson());
+
+  /// A store holding this exact JSON text, e.g. an older format.
+  MemoryStore.raw(String json) : _json = json;
+
+  final copies = <String, String?>{};
 
   String? _json;
   int saves = 0;
@@ -67,4 +82,7 @@ class MemoryStore implements DataStore {
     saves++;
     _json = jsonEncode(data.toJson());
   }
+
+  @override
+  Future<void> keepCopy(String suffix) async => copies.putIfAbsent(suffix, () => _json);
 }

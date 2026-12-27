@@ -33,6 +33,7 @@ The screenshots use made-up sample data.
 - [Build and run](#build-and-run)
 - [First-time setup](#first-time-setup)
 - [Each month](#each-month)
+- [Invoice locking](#invoice-locking)
 - [Keeping records](#keeping-records)
 - [Where your data is](#where-your-data-is)
 - [Proton Drive CLI](#proton-drive-cli)
@@ -115,17 +116,46 @@ the folder you choose.
    row copies it to the next working day, and **Fill weekdays** adds the same
    entry on every Monday to Friday that has no hours yet. Project and activity
    suggest what you used before.
-2. **Make timesheet and invoice**: check the invoice number and date (today,
-   but never before the month's last day; you can change it), and the app
-   writes both files.
-3. **Upload to Proton Drive**. Both files go to
+2. **Make draft invoice**: check the invoice number and date (today, but
+   never before the month's last day; you can change it), and the app writes
+   both files. The PDF says DRAFT. Fix anything and press **Make draft
+   again** as often as you like; the draft keeps its number.
+3. **Issue**: this locks the invoice (see below) and writes the final files
+   without DRAFT.
+4. **Upload to Proton Drive**. Both files go to
    `/my-files/Invoices/<client>/<yyyy-MM>`, and missing folders are created.
+   Only issued invoices are uploaded.
 
-Made a mistake? Fix the hours and press **Make again**. The month keeps its
-invoice number and dates, the new files take the usual names, and the old
-ones move to `superseded/<date_time>/` in the same folder. The upload adds the
-new files as a new version in Proton Drive (the older one stays in the
-file's history).
+## Invoice locking
+
+Once issued, an invoice can't change:
+
+- **Snapshot:** issuing copies everything printed on it into the data file:
+  your details, the client as it is then, every time entry, the totals, the
+  number and dates, the notes and the signature image. The PDF and the
+  timesheet are made from that snapshot, so changing the client, the rate,
+  your address or the hours later leaves the issued invoice as it was.
+- **File check:** the SHA-256 of both files is stored. Before an upload the
+  app checks them; if one is missing or was changed, **Check and restore
+  files** (Invoices page) makes it again from the snapshot, byte for byte, and
+  moves the changed one to `superseded/`.
+- **Hours in an invoiced month:** you can still change them, but the app says
+  first that the issued invoice stays as it is, and the Timesheet page shows
+  the difference.
+- **Corrections:** an issued invoice is never deleted or made again. **Make a
+  credit note** (Invoices page) cancels it in full with a credit note from its
+  own series (`CN-000001`, next number in Settings), issued and locked
+  straight away. The month can then get a new invoice with the next number.
+- **Numbers:** a number is given out once. A draft keeps its number; only the
+  newest draft can be discarded, which gives its number back, so the series
+  has no gaps. A number already used is skipped even if the next number in
+  Settings is set back.
+
+Invoices made before locking (data format 1): the first start of this
+version keeps a copy of the data file (ending in `.v1`), makes invoices you
+had uploaded issued (marked "before locking", with a snapshot from your data
+at that time and the hashes of their files as they are), and makes the
+others drafts that keep their numbers.
 
 ## Defaults I chose
 
@@ -158,10 +188,11 @@ images are scaled to fit it.
 The app never deletes an invoice, a timesheet file or a past month's hours,
 and it has no automatic clean-up:
 
-- **Invoices:** every invoice stays on the Invoices page and in the data file.
-  Invoice numbers are never handed out again.
-- **Files:** making a month again moves the old PDF and Excel file to
-  `superseded/<date_time>/` instead of overwriting them.
+- **Invoices:** every issued invoice and credit note stays on the Invoices
+  page and in the data file, locked (see Invoice locking). Invoice numbers
+  are never handed out again.
+- **Files:** making a draft again, or discarding it, moves the old PDF and
+  Excel file to `superseded/<date_time>/` instead of overwriting them.
 - **Clients:** a client with hours or invoices is archived, not deleted. It
   leaves the timesheet and the client list (Clients > Show archived brings it
   back), and its hours, invoices and files stay. Only a client with no hours
@@ -239,12 +270,12 @@ flutter analyze
 flutter test
 ```
 
-124 tests cover the money and date rules, invoice numbering, the data file,
+144 tests cover the money and date rules, invoice numbering, the data file,
 the Excel layout (read back cell by cell), the PDF (text checked with
 `pdftotext` when it's installed), keeping records, the controller, the main
 screens, the CLI's arguments and output (including older releases' output),
 the Proton uploader against a fake `proton-drive` (so no account is needed),
-the move from the app's old data folder, the build self-test, the SBOM, the package names and the invoice layout against INV-000039.
+the move from the app's old data folder, the build self-test, the SBOM, the package names, the invoice layout against INV-000039 and invoice locking (drafts, issuing, credit notes, numbers, file checks, moving old data).
 
 Set `MONTHTALLY_REQUIRE_PDFTOTEXT=1` to make a missing `pdftotext` fail the
 run instead of skipping the PDF text checks (CI does this).
@@ -304,6 +335,7 @@ lib/main.dart                       start-up, fonts, data file location
 lib/src/migrate.dart                copies data from the app's old name on first start
 lib/src/models.dart                 settings, clients, time entries, invoices
 lib/src/billing.dart                totals, numbering, dates, file names
+lib/src/locking.dart                snapshots, file hashes, moving old data
 lib/src/store.dart                  JSON data file
 lib/src/app_controller.dart         make files, upload, save
 lib/src/export/timesheet_xlsx.dart  Excel timesheet

@@ -101,13 +101,48 @@ class InvoiceTotals {
 }
 
 /// The number the next new invoice gets, e.g. `INV-000040`. Does not use it.
-String peekInvoiceNumber(Settings s) =>
-    formatInvoiceNumber(s.invoicePrefix, s.nextInvoiceNumber, s.invoiceNumberDigits);
+/// Numbers in [used] are skipped, so a number is never given out twice even
+/// if the next number in Settings is set back.
+String peekInvoiceNumber(Settings s, [Iterable<String> used = const []]) =>
+    formatInvoiceNumber(s.invoicePrefix, _free(s.invoicePrefix, s.nextInvoiceNumber,
+        s.invoiceNumberDigits, used), s.invoiceNumberDigits);
 
-/// Uses up the next number.
-String takeInvoiceNumber(Settings s) {
-  final n = peekInvoiceNumber(s);
-  s.nextInvoiceNumber++;
+/// Uses up the next free number.
+String takeInvoiceNumber(Settings s, [Iterable<String> used = const []]) {
+  final n = _free(s.invoicePrefix, s.nextInvoiceNumber, s.invoiceNumberDigits, used);
+  s.nextInvoiceNumber = n + 1;
+  return formatInvoiceNumber(s.invoicePrefix, n, s.invoiceNumberDigits);
+}
+
+/// Gives back [number] if it was the last one taken (a discarded draft), so
+/// the series has no gap. Returns false, changing nothing, for any other.
+bool giveBackInvoiceNumber(Settings s, String number) {
+  if (s.nextInvoiceNumber <= 1 ||
+      number != formatInvoiceNumber(s.invoicePrefix, s.nextInvoiceNumber - 1,
+          s.invoiceNumberDigits)) {
+    return false;
+  }
+  s.nextInvoiceNumber--;
+  return true;
+}
+
+/// The next credit note number, e.g. `CN-000001`. Does not use it.
+String peekCreditNoteNumber(Settings s, [Iterable<String> used = const []]) =>
+    formatInvoiceNumber(s.creditNotePrefix, _free(s.creditNotePrefix,
+        s.nextCreditNoteNumber, s.invoiceNumberDigits, used), s.invoiceNumberDigits);
+
+String takeCreditNoteNumber(Settings s, [Iterable<String> used = const []]) {
+  final n = _free(s.creditNotePrefix, s.nextCreditNoteNumber, s.invoiceNumberDigits, used);
+  s.nextCreditNoteNumber = n + 1;
+  return formatInvoiceNumber(s.creditNotePrefix, n, s.invoiceNumberDigits);
+}
+
+int _free(String prefix, int from, int digits, Iterable<String> used) {
+  final taken = used.toSet();
+  var n = from;
+  while (taken.contains(formatInvoiceNumber(prefix, n, digits))) {
+    n++;
+  }
   return n;
 }
 

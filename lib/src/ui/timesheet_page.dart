@@ -6,6 +6,7 @@ import '../app_controller.dart';
 import '../billing.dart';
 import '../models.dart';
 import 'common.dart';
+import 'invoice_actions.dart';
 import 'upload_flow.dart';
 
 /// Next Monday to Friday after [d].
@@ -72,6 +73,9 @@ class _TimesheetPageState extends State<TimesheetPage> {
       ),
     );
     if (saved != null) {
+      if (!mounted) return;
+      final dates = [saved.date, if (entry != null) entry.date];
+      if (!await confirmInvoicedMonthEdit(context, c, client.id, dates)) return;
       await c.saveEntry(saved);
       if (!period.contains(saved.date)) setState(() => period = Period.of(saved.date));
     }
@@ -87,7 +91,8 @@ class _TimesheetPageState extends State<TimesheetPage> {
         template: _lastEntry(client.id),
       ),
     );
-    if (r == null) return;
+    if (r == null || !mounted) return;
+    if (!await confirmInvoicedMonthEdit(context, c, client.id, [period.first])) return;
     final added = await c.fillWeekdays(client.id, period, r.hours, r.comment,
         project: r.project, activity: r.activity);
     if (mounted) showMessage(context, 'Added $added day(s).');
@@ -110,7 +115,8 @@ class _TimesheetPageState extends State<TimesheetPage> {
       final r = await c.generate(client.id, period, issueDate: issue);
       if (mounted) {
         showMessage(context,
-            'Made ${p.basename(r.timesheetPath)} and ${p.basename(r.invoicePath)}.');
+            'Made draft ${p.basename(r.timesheetPath)} and ${p.basename(r.invoicePath)}. '
+            'Check them, then issue ${r.number}.');
       }
     } catch (e) {
       if (mounted) showMessage(context, '$e', error: true);
@@ -138,6 +144,7 @@ class _TimesheetPageState extends State<TimesheetPage> {
     final entries = c.entriesFor(cl.id, period);
     final totals = InvoiceTotals.compute(cl, entries);
     final invoice = c.invoiceFor(cl.id, period);
+    final changed = invoice == null ? null : c.hoursChangedSinceIssue(invoice);
     final dayFmt = DateFormat('EEE d MMM', 'en_US');
 
     return Scaffold(
@@ -219,7 +226,11 @@ class _TimesheetPageState extends State<TimesheetPage> {
                         IconButton(
                           tooltip: 'Delete',
                           icon: const Icon(Icons.delete_outline, size: 20),
-                          onPressed: () => c.deleteEntry(e.id),
+                          onPressed: () async {
+                            if (await confirmInvoicedMonthEdit(context, c, cl.id, [e.date])) {
+                              await c.deleteEntry(e.id);
+                            }
+                          },
                         ),
                       ]),
                     );
@@ -240,12 +251,14 @@ class _TimesheetPageState extends State<TimesheetPage> {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  invoice == null
-                      ? 'No invoice made for this month yet.'
-                      : 'Invoice ${invoice.number}, due ${formatDate(invoice.dueDate)}. '
-                          '${invoice.uploadedAt == null ? 'Not uploaded yet.' : 'Uploaded ${formatDate(invoice.uploadedAt!)}.'}',
-                ),
+                Text(_invoiceLine(cl, invoice)),
+                if (changed != null)
+                  Text(
+                    'Hours changed since ${invoice!.number} was issued: '
+                    '${formatHours(changed.issued)} h on the invoice, ${formatHours(changed.now)} h now. '
+                    'To bill the change, make a credit note on the Invoices page, then a new invoice.',
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
               ]),
             ),
             if (invoice != null) ...[
@@ -255,22 +268,48 @@ class _TimesheetPageState extends State<TimesheetPage> {
                 label: const Text('Open folder'),
               ),
               const SizedBox(width: 8),
-              OutlinedButton.icon(
+            ],
+            if (invoice != null && invoice.isIssued)
+              FilledButton.icon(
                 onPressed: busy ? null : () => runUpload(context, c, invoice),
                 icon: const Icon(Icons.cloud_upload_outlined),
                 label: const Text('Upload to Proton Drive'),
+              )
+            else ...[
+              OutlinedButton.icon(
+                onPressed: busy || entries.isEmpty ? null : () => _generate(cl),
+                icon: const Icon(Icons.description_outlined),
+                label: Text(invoice == null ? 'Make draft invoice' : 'Make draft again'),
               ),
-              const SizedBox(width: 8),
+              if (invoice != null) ...[
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: busy ? null : () => issueInvoice(context, c, invoice),
+                  icon: const Icon(Icons.lock_outline),
+                  label: Text('Issue ${invoice.number}'),
+                ),
+              ],
             ],
-            FilledButton.icon(
-              onPressed: busy || entries.isEmpty ? null : () => _generate(cl),
-              icon: const Icon(Icons.description_outlined),
-              label: Text(invoice == null ? 'Make timesheet and invoice' : 'Make again'),
-            ),
           ]),
         ),
       ]),
     );
+  }
+
+  String _invoiceLine(Client client, InvoiceRecord? invoice) {
+    final cancelled = c.invoicesFor(client.id, period).where((r) => r.creditedBy.isNotEmpty);
+    final before = cancelled.isEmpty
+        ? ''
+        : ' (${cancelled.map((r) => '${r.number} cancelled by ${r.creditedBy}').join(', ')})';
+    if (invoice == null) return 'No invoice for this month yet.$before';
+    if (invoice.isDraft) {
+      return 'Draft ${invoice.number}, dated ${formatDate(invoice.issueDate)}: not issued yet.$before';
+    }
+    final upload = invoice.uploadedAt == null
+        ? 'Not uploaded yet.'
+        : 'Uploaded ${formatDate(invoice.uploadedAt!)}.';
+    return '${invoice.number} issued ${formatDate(invoice.issueDate)}, due '
+        '${formatDate(invoice.dueDate)}, locked. $upload$before';
   }
 }
 
@@ -300,7 +339,9 @@ class _MakeInvoiceDialogState extends State<MakeInvoiceDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.remake ? 'Make ${widget.number} again' : 'Make ${widget.number}'),
+      title: Text(widget.remake
+          ? 'Make draft ${widget.number} again'
+          : 'Make draft ${widget.number}'),
       content: SizedBox(
         width: 420,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -321,13 +362,16 @@ class _MakeInvoiceDialogState extends State<MakeInvoiceDialog> {
               if (picked != null) setState(() => issue = dateOnly(picked));
             },
           ),
-          if (widget.remake)
-            const Text('The files are replaced and keep the same invoice number.'),
+          Text(widget.remake
+              ? 'The draft files are replaced and keep the same invoice number. '
+                  'The old ones move to the superseded folder.'
+              : 'The PDF says DRAFT until you issue it. Issuing locks the invoice.'),
         ]),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(context, issue), child: const Text('Make')),
+        FilledButton(
+            onPressed: () => Navigator.pop(context, issue), child: const Text('Make draft')),
       ],
     );
   }
