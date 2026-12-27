@@ -3,7 +3,7 @@
 All notable changes to Monthtally. Versions follow `version:` in
 `pubspec.yaml`; a `v<version>` tag builds a draft release.
 
-## 1.1.0 (unreleased)
+## 1.2.0 (2026-12-27)
 
 ### Dropdowns
 - Project, Activity and Currency are dropdowns with an arrow instead of typed
@@ -26,6 +26,8 @@ All notable changes to Monthtally. Versions follow `version:` in
 ### Timesheet
 - Every cell of the Excel timesheet (header, rows and total) is centred
   across and up-down.
+
+## 1.1.0 (2026-12-27)
 
 ### Invoice locking
 - Invoices start as drafts (the PDF says DRAFT) and are locked when issued:
