@@ -16,11 +16,15 @@ const timesheetColumns = ['Project', 'Date', 'User', 'Activity', 'Comment', 'Hou
 /// Cells hold plain values, not formulas, so every viewer (and a preview
 /// that doesn't calculate) shows the same total as the invoice.
 ///
+/// The User column shows [userName] for your entries and the name in
+/// [people] (person id to name) for anyone else's.
+///
 /// With [stamp], every part of the file gets that time instead of the clock,
 /// so the same timesheet always gives the same bytes (issued invoices).
 Uint8List buildTimesheetXlsx({
   required String userName,
   required List<TimeEntry> entries,
+  Map<String, String> people = const {},
   DateTime? stamp,
 }) {
   final excel = Excel.createExcel();
@@ -31,13 +35,20 @@ Uint8List buildTimesheetXlsx({
   }
   final sheet = excel[timesheetSheetName];
 
-  final header = CellStyle(bold: true);
-  final headerRight = header.copyWith(horizontalAlignVal: HorizontalAlign.Right);
-  final dateStyle = CellStyle(numberFormat: NumFormat.custom(formatCode: 'yyyy-mm-dd'));
+  // Every cell is centred across and up-down: header, rows and total.
+  CellStyle centred({bool bold = false, NumFormat? format}) => CellStyle(
+        bold: bold,
+        horizontalAlign: HorizontalAlign.Center,
+        verticalAlign: VerticalAlign.Center,
+        numberFormat: format ?? NumFormat.standard_0,
+      );
+  final header = centred(bold: true);
+  final textStyle = centred();
+  final dateStyle = centred(format: NumFormat.custom(formatCode: 'yyyy-mm-dd'));
   // General, so hours read 0.5, 2 and 105 as in your timesheet ("0.##"
   // would show a whole number as "2." in Excel).
-  final hoursStyle = CellStyle(numberFormat: NumFormat.standard_0);
-  final totalStyle = CellStyle(bold: true, numberFormat: NumFormat.standard_0);
+  final hoursStyle = centred();
+  final totalStyle = centred(bold: true);
 
   void put(int col, int row, CellValue? v, [CellStyle? style]) {
     sheet.updateCell(
@@ -48,16 +59,17 @@ Uint8List buildTimesheetXlsx({
   }
 
   for (var c = 0; c < timesheetColumns.length; c++) {
-    put(c, 0, TextCellValue(timesheetColumns[c]), c == 5 ? headerRight : header);
+    put(c, 0, TextCellValue(timesheetColumns[c]), header);
   }
 
   var row = 1;
   for (final e in sortByDate(entries)) {
-    put(0, row, TextCellValue(e.project));
+    put(0, row, TextCellValue(e.project), textStyle);
     put(1, row, DateCellValue.fromDateTime(e.date), dateStyle);
-    put(2, row, TextCellValue(userName));
-    put(3, row, TextCellValue(e.activity));
-    put(4, row, TextCellValue(e.description));
+    final name = e.personId.isEmpty ? userName : people[e.personId] ?? userName;
+    put(2, row, TextCellValue(name), textStyle);
+    put(3, row, TextCellValue(e.activity), textStyle);
+    put(4, row, TextCellValue(e.description), textStyle);
     put(5, row, DoubleCellValue(e.hours), hoursStyle);
     row++;
   }

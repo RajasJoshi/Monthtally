@@ -17,6 +17,7 @@ void main() {
     final checks = await runSelfChecks(c, out);
     expect(checks, contains('invoice number INV-000040'));
     expect(checks, contains('timesheet has the six columns'));
+    expect(checks, contains('timesheet shows each person'));
     expect(c.store.location, startsWith(out.path));
     final folder = p.join(out.path, 'Invoices', 'Example-Client-Ltd', '2026-11');
     expect(File(p.join(folder, 'INV-000040.pdf')).existsSync(), isTrue);

@@ -28,6 +28,17 @@ class ToolOnlyUploader implements DriveUploader {
       const UploadResult(uploaded: 2, skipped: 0, failures: []);
 }
 
+/// Opens the dropdown labelled [label] and picks [item].
+Future<void> pick(WidgetTester tester, String label, String item) async {
+  final field = find.ancestor(
+      of: find.text(label), matching: find.byWidgetPredicate((w) => w is DropdownButtonFormField<String>));
+  await tester.ensureVisible(field.first);
+  await tester.tap(field.first);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(item).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   Future<AppController> pump(WidgetTester tester, AppData data,
       {DateTime? now, DriveStatus tool = const DriveStatus(DriveState.ready)}) async {
@@ -63,7 +74,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextFormField, 'Name (Bill To)'), 'Globex');
     await tester.enterText(find.widgetWithText(TextFormField, 'Hourly rate'), '75');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Currency'), 'gbp');
+    await pick(tester, 'Currency', 'GBP');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(c.clients.single.name, 'Globex');
@@ -89,13 +100,8 @@ void main() {
     final c = await pump(tester, AppData(clients: [client]));
     await tester.tap(find.text('Add hours'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, 'Project'), 'Al');
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Alpha'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, 'Activity'), 'Supp');
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Support'));
+    await pick(tester, 'Project', 'Alpha');
+    await pick(tester, 'Activity', 'Support');
     await tester.enterText(find.widgetWithText(TextFormField, 'Comment'), 'Helped the team');
     await tester.enterText(find.widgetWithText(TextFormField, 'Hours'), '0,5');
     await tester.tap(find.text('Save'));
@@ -161,7 +167,7 @@ void main() {
     final c = await pump(tester, AppData(clients: [client]));
     await tester.tap(find.text('Fill weekdays'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, 'Project'), 'Alpha');
+    await pick(tester, 'Project', 'Alpha');
     await tester.enterText(find.widgetWithText(TextFormField, 'Hours per day'), '2');
     await tester.tap(find.text('Fill'));
     await tester.pumpAndSettle();
@@ -251,5 +257,93 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(c.data.entries, hasLength(4));
+  });
+
+  testWidgets('add a person with a rate in Settings', (tester) async {
+    final client = sampleClient();
+    final c = await pump(tester, AppData(
+        settings: Settings(business: sampleBusiness(), timesheetUserName: 'Sam'), clients: [client]));
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    final addPerson = find.text('Add person');
+    await tester.drag(find.ancestor(of: addPerson, matching: find.byType(Scrollable)).first,
+        const Offset(0, -900));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add person'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add person'), findsNWidgets(2), reason: 'button and dialog title');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Name'), 'sam');
+    await tester.tap(find.text('Save').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Already on the list'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Name'), 'Asha');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Hourly rate for ${client.name} (INR)'), '600');
+    await tester.tap(find.text('Save').last);
+    await tester.pumpAndSettle();
+    final asha = c.people.single;
+    expect(asha.name, 'Asha');
+    expect(c.clientById(client.id)!.rateFor(asha.id), 600);
+    expect(find.text('${client.name} ₹600.00 per hour'), findsOneWidget);
+  });
+
+  testWidgets('hours can be logged for someone else, and the total shows each rate',
+      (tester) async {
+    final client = sampleClient()..personRates['p1'] = 600;
+    final c = await pump(tester, AppData(
+      settings: Settings(timesheetUserName: 'Sam', people: [Person(id: 'p1', name: 'Asha')]),
+      clients: [client],
+      entries: sampleEntries(client.id),
+    ));
+    await tester.tap(find.text('Add hours'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sam (you)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Asha').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Hours'), '4');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(c.data.entries.where((e) => e.personId == 'p1').single.hours, 4);
+    expect(find.text('14.5 hours = ₹7,440.00'), findsOneWidget);
+    expect(find.text('Sam 10.5 h × ₹480.00, Asha 4 h × ₹600.00'), findsOneWidget);
+  });
+
+  testWidgets('Add new in a dropdown adds a project, kept for next time', (tester) async {
+    final client = sampleClient();
+    final c = await pump(tester, AppData(clients: [client]));
+    await tester.tap(find.text('Add hours'));
+    await tester.pumpAndSettle();
+    await pick(tester, 'Project', 'Add new…');
+    expect(find.text('New project'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Project'), 'Gamma');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gamma'), findsOneWidget, reason: 'picked in the dropdown');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(c.data.entries.single.project, 'Gamma');
+    expect(c.clientById(client.id)!.projects, contains('Gamma'));
+  });
+
+  testWidgets('a new currency code is checked and upper-cased', (tester) async {
+    final c = await pump(tester, AppData());
+    await tester.tap(find.text('Clients').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add client'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Name (Bill To)'), 'Nordic AB');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Hourly rate'), '900');
+    await pick(tester, 'Currency', 'Add new…');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Currency').last, 'sekk');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('3-letter code, e.g. INR'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Currency').last, 'sek');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(c.clients.single.currency, 'SEK');
   });
 }

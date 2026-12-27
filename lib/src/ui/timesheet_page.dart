@@ -65,6 +65,8 @@ class _TimesheetPageState extends State<TimesheetPage> {
       builder: (_) => EntryDialog(
         client: client,
         activities: c.settings.activities,
+        people: _peopleFor(entry ?? template),
+        yourName: c.settings.userNameForTimesheet,
         period: period,
         entry: entry,
         template: template ?? _lastEntry(client.id),
@@ -81,6 +83,14 @@ class _TimesheetPageState extends State<TimesheetPage> {
     }
   }
 
+  /// People to pick from: everyone not archived, plus the person on [e]
+  /// if they are archived.
+  List<Person> _peopleFor(TimeEntry? e) {
+    final list = c.people;
+    final x = e == null || e.personId.isEmpty ? null : c.settings.personById(e.personId);
+    return [...list, if (x != null && !list.contains(x)) x];
+  }
+
   Future<void> _fillWeekdays(Client client) async {
     final r = await showDialog<FillWeekdaysResult>(
       context: context,
@@ -88,13 +98,15 @@ class _TimesheetPageState extends State<TimesheetPage> {
         period: period,
         projects: client.projects,
         activities: c.settings.activities,
+        people: c.people,
+        yourName: c.settings.userNameForTimesheet,
         template: _lastEntry(client.id),
       ),
     );
     if (r == null || !mounted) return;
     if (!await confirmInvoicedMonthEdit(context, c, client.id, [period.first])) return;
     final added = await c.fillWeekdays(client.id, period, r.hours, r.comment,
-        project: r.project, activity: r.activity);
+        project: r.project, activity: r.activity, personId: r.personId);
     if (mounted) showMessage(context, 'Added $added day(s).');
   }
 
@@ -208,7 +220,11 @@ class _TimesheetPageState extends State<TimesheetPage> {
                   separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (context, i) {
                     final e = entries[i];
-                    final tags = [e.project, e.activity].where((s) => s.isNotEmpty).join(' · ');
+                    final tags = [
+                      if (c.settings.people.isNotEmpty) c.settings.nameOf(e.personId),
+                      e.project,
+                      e.activity,
+                    ].where((s) => s.isNotEmpty).join(' · ');
                     return ListTile(
                       dense: true,
                       leading: SizedBox(width: 90, child: Text(dayFmt.format(e.date))),
@@ -244,12 +260,21 @@ class _TimesheetPageState extends State<TimesheetPage> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(
-                  '${formatHours(totals.totalHours)} hours × '
-                  '${formatMoney(cl.hourlyRate, cl.currency)} = '
-                  '${formatMoney(totals.total, cl.currency)}'
-                  '${totals.hasTax ? ' incl. ${totals.taxLabel}' : ''}',
+                  totals.mixedRates
+                      ? '${formatHours(totals.totalHours)} hours = '
+                          '${formatMoney(totals.total, cl.currency)}'
+                          '${totals.hasTax ? ' incl. ${totals.taxLabel}' : ''}'
+                      : '${formatHours(totals.totalHours)} hours × '
+                          '${formatMoney(totals.rate, cl.currency)} = '
+                          '${formatMoney(totals.total, cl.currency)}'
+                          '${totals.hasTax ? ' incl. ${totals.taxLabel}' : ''}',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
+                if (totals.byPerson.length > 1)
+                  Text(totals.byPerson
+                      .map((x) => '${c.settings.nameOf(x.personId)} ${formatHours(x.hours)} h × '
+                          '${formatMoney(x.rate, cl.currency)}')
+                      .join(', ')),
                 const SizedBox(height: 4),
                 Text(_invoiceLine(cl, invoice)),
                 if (changed != null)
@@ -377,74 +402,14 @@ class _MakeInvoiceDialogState extends State<MakeInvoiceDialog> {
   }
 }
 
-/// A text field that suggests earlier values as you type.
-class SuggestField extends StatefulWidget {
-  const SuggestField({
-    super.key,
-    required this.controller,
-    required this.label,
-    required this.options,
-  });
-
-  final TextEditingController controller;
-  final String label;
-  final List<String> options;
-
-  @override
-  State<SuggestField> createState() => _SuggestFieldState();
-}
-
-class _SuggestFieldState extends State<SuggestField> {
-  final focus = FocusNode();
-
-  @override
-  void dispose() {
-    focus.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return RawAutocomplete<String>(
-      textEditingController: widget.controller,
-      focusNode: focus,
-      optionsBuilder: (value) {
-        final q = value.text.trim().toLowerCase();
-        return widget.options.where((o) => o.toLowerCase().contains(q) && o != value.text);
-      },
-      fieldViewBuilder: (context, ctrl, focus, onSubmit) => TextFormField(
-        controller: ctrl,
-        focusNode: focus,
-        decoration: InputDecoration(labelText: widget.label),
-        onFieldSubmitted: (_) => onSubmit(),
-      ),
-      optionsViewBuilder: (context, onSelected, list) => Align(
-        alignment: Alignment.topLeft,
-        child: Material(
-          elevation: 4,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 220, maxWidth: 400),
-            child: ListView(
-              padding: EdgeInsets.zero,
-              shrinkWrap: true,
-              children: [
-                for (final o in list)
-                  ListTile(dense: true, title: Text(o), onTap: () => onSelected(o)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class EntryDialog extends StatefulWidget {
   const EntryDialog({
     super.key,
     required this.client,
     required this.activities,
     required this.period,
+    this.people = const [],
+    this.yourName = '',
     this.entry,
     this.template,
     this.initialDate,
@@ -454,6 +419,11 @@ class EntryDialog extends StatefulWidget {
   final Client client;
   final List<String> activities;
   final Period period;
+
+  /// Others who can be picked as having done the work. Empty hides the
+  /// choice, and the entry is yours.
+  final List<Person> people;
+  final String yourName;
 
   /// The entry being edited; null adds a new one.
   final TimeEntry? entry;
@@ -475,6 +445,7 @@ class EntryDialog extends StatefulWidget {
 class _EntryDialogState extends State<EntryDialog> {
   final _form = GlobalKey<FormState>();
   late DateTime date;
+  late String personId;
   late final TextEditingController hours, project, activity, comment;
 
   @override
@@ -488,6 +459,8 @@ class _EntryDialogState extends State<EntryDialog> {
     project = TextEditingController(text: t?.project ?? '');
     activity = TextEditingController(text: t?.activity ?? '');
     comment = TextEditingController(text: t?.description ?? '');
+    final who = t?.personId ?? '';
+    personId = widget.people.any((x) => x.id == who) ? who : '';
   }
 
   /// Today when it is in the month shown; otherwise the day of the last
@@ -536,8 +509,17 @@ class _EntryDialogState extends State<EntryDialog> {
                 if (picked != null) setState(() => date = dateOnly(picked));
               },
             ),
-            SuggestField(controller: project, label: 'Project', options: widget.client.projects),
-            SuggestField(controller: activity, label: 'Activity', options: widget.activities),
+            if (widget.people.isNotEmpty)
+              PersonPicker(
+                people: widget.people,
+                yourName: widget.yourName,
+                value: personId,
+                onChanged: (v) => setState(() => personId = v),
+              ),
+            OptionDropdown(
+                controller: project, label: 'Project', options: widget.client.projects, emptyLabel: 'None'),
+            OptionDropdown(
+                controller: activity, label: 'Activity', options: widget.activities, emptyLabel: 'None'),
             TextFormField(
               controller: comment,
               decoration: const InputDecoration(labelText: 'Comment'),
@@ -568,6 +550,7 @@ class _EntryDialogState extends State<EntryDialog> {
                 description: comment.text.trim(),
                 project: project.text.trim(),
                 activity: activity.text.trim(),
+                personId: personId,
               ),
             );
           },
@@ -578,7 +561,41 @@ class _EntryDialogState extends State<EntryDialog> {
   }
 }
 
-typedef FillWeekdaysResult = ({double hours, String project, String activity, String comment});
+typedef FillWeekdaysResult = ({
+  double hours,
+  String project,
+  String activity,
+  String comment,
+  String personId,
+});
+
+/// Picks who did the work: you, or one of [people].
+class PersonPicker extends StatelessWidget {
+  const PersonPicker({
+    super.key,
+    required this.people,
+    required this.yourName,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final List<Person> people;
+  final String yourName;
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => DropdownButtonFormField<String>(
+        initialValue: value,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Who'),
+        items: [
+          DropdownMenuItem(value: '', child: Text(yourName.isEmpty ? 'You' : '$yourName (you)')),
+          for (final x in people) DropdownMenuItem(value: x.id, child: Text(x.name)),
+        ],
+        onChanged: (v) => onChanged(v ?? ''),
+      );
+}
 
 class FillWeekdaysDialog extends StatefulWidget {
   const FillWeekdaysDialog({
@@ -586,12 +603,16 @@ class FillWeekdaysDialog extends StatefulWidget {
     required this.period,
     required this.projects,
     required this.activities,
+    this.people = const [],
+    this.yourName = '',
     this.template,
   });
 
   final Period period;
   final List<String> projects;
   final List<String> activities;
+  final List<Person> people;
+  final String yourName;
   final TimeEntry? template;
 
   @override
@@ -605,6 +626,9 @@ class _FillWeekdaysDialogState extends State<FillWeekdaysDialog> {
   late final project = TextEditingController(text: widget.template?.project ?? '');
   late final activity = TextEditingController(text: widget.template?.activity ?? '');
   late final comment = TextEditingController(text: widget.template?.description ?? '');
+  late String personId = widget.people.any((x) => x.id == widget.template?.personId)
+      ? widget.template!.personId
+      : '';
 
   @override
   void dispose() {
@@ -625,8 +649,17 @@ class _FillWeekdaysDialogState extends State<FillWeekdaysDialog> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Text('Adds one entry on every Monday to Friday that has no hours yet. '
                 'Edit or delete single days afterwards, e.g. holidays.'),
-            SuggestField(controller: project, label: 'Project', options: widget.projects),
-            SuggestField(controller: activity, label: 'Activity', options: widget.activities),
+            if (widget.people.isNotEmpty)
+              PersonPicker(
+                people: widget.people,
+                yourName: widget.yourName,
+                value: personId,
+                onChanged: (v) => setState(() => personId = v),
+              ),
+            OptionDropdown(
+                controller: project, label: 'Project', options: widget.projects, emptyLabel: 'None'),
+            OptionDropdown(
+                controller: activity, label: 'Activity', options: widget.activities, emptyLabel: 'None'),
             TextFormField(controller: comment, decoration: const InputDecoration(labelText: 'Comment')),
             TextFormField(
               controller: hours,
@@ -649,6 +682,7 @@ class _FillWeekdaysDialogState extends State<FillWeekdaysDialog> {
               project: project.text.trim(),
               activity: activity.text.trim(),
               comment: comment.text.trim(),
+              personId: personId,
             ));
           },
           child: const Text('Fill'),

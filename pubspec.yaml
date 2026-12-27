@@ -57,6 +57,8 @@ dev_dependencies:
 
   # Used only by tool/sbom.dart (already in the lock file through other packages).
   yaml: ^3.1.4
+  # Used only by tests, to read the parts of an .xlsx (already in the lock file).
+  archive: ^3.6.1
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

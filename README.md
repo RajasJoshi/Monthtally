@@ -93,15 +93,19 @@ the folder you choose.
 4. **Settings > Timesheet**: the name for the User column (empty means your
    name from step 1) and your activities (default: Development, Support,
    Meeting).
-5. **Clients**: add who you bill (the Bill To block): name, address,
+5. **Settings > People** (optional): add anyone else whose hours you enter,
+   with their hourly rate for each client. An empty rate means the client's
+   rate. You don't add yourself: your hours are billed at the client's rate.
+   A person with hours is archived, not deleted.
+6. **Clients**: add who you bill (the Bill To block): name, address,
    currency `INR`, hourly rate and the line item (default "Software
    Development"). Under **Projects**, add the projects you log hours against
    (e.g. Smartflower, DTW, Acevin). You can rename or remove them later:
    renaming also renames the hours already logged under that project, and
-   removing one only takes it out of the suggestions. The invoice is always
+   removing one only takes it out of the Project dropdown. The invoice is always
    one line for all projects. Tax % stays 0 unless you charge GST; a tax line
    only appears when it isn't 0.
-6. **Proton Drive**: download `proton-drive` from
+7. **Proton Drive**: download `proton-drive` from
    <https://proton.me/download/drive/cli/index.html>, make it executable
    (`chmod +x proton-drive`) and put it on your PATH, or enter its full path in
    **Settings > Proton Drive**. Then press **Check connection**, and **Sign
@@ -112,10 +116,14 @@ the folder you choose.
 ## Each month
 
 1. **Timesheet** page: pick the client and month, then **Add hours** for
-   each piece of work (project, activity, comment, hours). The copy icon on a
+   each piece of work (project, activity, comment, hours). Once you have
+   added people, **Who** picks whose hours they are; it starts on whoever
+   you logged last. The copy icon on a
    row copies it to the next working day, and **Fill weekdays** adds the same
-   entry on every Monday to Friday that has no hours yet. Project and activity
-   suggest what you used before.
+   entry on every Monday to Friday that has no hours yet (for the person
+   picked). Project, Activity and Currency are dropdowns: pick from the
+   list, or choose **Add new…** at the bottom to type one that isn't there.
+   A new project or activity is offered again next time.
 2. **Make draft invoice**: check the invoice number and date (today, but
    never before the month's last day; you can change it), and the app writes
    both files. The PDF says DRAFT. Fix anything and press **Make draft
@@ -166,6 +174,7 @@ others drafts that keep their numbers.
 | Due date | invoice date + 15 days, printed as "Net 15" | Settings > Invoices |
 | Period | one calendar month per client | |
 | Line item | "Software Development", subject "... work done for Month yyyy" | Clients |
+| Other people's hours | on the same one line; each person at their own rate for the client | Settings > People |
 | Currency | INR, with Indian digit grouping (1,00,000.00) | Clients |
 | Dates on the invoice | dd/MM/yyyy | |
 | Local files | `<Documents>/Invoices/<client>/<yyyy-MM>/` | Settings > Files |
@@ -175,7 +184,14 @@ others drafts that keep their numbers.
 
 The timesheet cells hold plain numbers and dates, not formulas, so every
 viewer shows the same total as the invoice. Hours use Excel's General
-format, so they read 0.5, 2 and 105.
+format, so they read 0.5, 2 and 105, and every cell is centred.
+
+When people on an invoice have different rates, the one line still shows
+all the hours: Qty is the total hours, Amount is the exact sum of each
+person's hours × their rate, and Rate shows the average (Amount ÷ hours, to
+two decimals). The Timesheet page shows each person's hours and rate under
+the total. When everyone has the same rate, the line reads hours × rate as
+before.
 
 The invoice copies the layout of an earlier Zoho invoice (INV-000039)
 measured point by point: page margins, font sizes, colours, the table, the
@@ -193,6 +209,8 @@ and it has no automatic clean-up:
   are never handed out again.
 - **Files:** making a draft again, or discarding it, moves the old PDF and
   Excel file to `superseded/<date_time>/` instead of overwriting them.
+- **People:** a person with hours is archived, not deleted, and keeps their
+  rates. Issued invoices keep the names and rates they were issued with.
 - **Clients:** a client with hours or invoices is archived, not deleted. It
   leaves the timesheet and the client list (Clients > Show archived brings it
   back), and its hours, invoices and files stay. Only a client with no hours
@@ -223,6 +241,11 @@ so and won't save over it.
 macOS). On the first start, Monthtally copies that file to the new place and
 name, says so in a banner, and leaves the old file where it was. Your invoice
 files in `Documents/Invoices` stay where they are.
+
+**Format changes.** When a new version changes the data file's format, the
+first start keeps a copy of the old file next to it, ending in `.v1`, `.v2`
+and so on. Format 3 added people; nothing in older data changes, and all
+existing hours stay yours.
 
 ## Proton Drive CLI
 
@@ -349,7 +372,7 @@ tool/sbom.dart                      CycloneDX SBOM for a build
 tool/self_test_installed.sh         self-test of an installed package
 packaging/                          .deb, Arch package, desktop entry, icon
 .github/workflows/                  CI (tests), build (self-test, SBOM), release (on a tag)
-lib/src/ui/                         screens
+lib/src/ui/                         screens (people_section.dart: Settings > People)
 assets/fonts/                       Ubuntu font (Ubuntu Font Licence 1.0)
 docs/screenshots/                   README pictures (made-up data)
 ```

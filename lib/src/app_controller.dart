@@ -95,14 +95,16 @@ class AppController extends ChangeNotifier {
   }
 
   /// Moves an older data file to the current format, keeping a copy of the
-  /// old file (`<data file>.v1`) first.
+  /// old file (`<data file>.v1`, `.v2`) first. Version 2 to 3 (other
+  /// people) changes nothing in the data: every existing entry is yours.
   Future<void> _moveToCurrentFormat() async {
     final from = data.loadedFormatVersion;
     await store.keepCopy('.v$from');
     final issued = await migrateToV2(data);
+    data.loadedFormatVersion = AppData.formatVersion;
     final drafts = data.invoices.where((r) => r.isDraft).length;
     await store.save(data);
-    if (data.invoices.isEmpty) return;
+    if (from >= 2 || data.invoices.isEmpty) return;
     final notice = 'Invoices are now locked once issued. '
         '$issued uploaded invoice(s) are issued and locked; '
         '$drafts not yet uploaded are drafts for you to check and issue. '
@@ -215,8 +217,12 @@ class AppController extends ChangeNotifier {
   /// Adds an entry on every Monday to Friday of [period] that has none yet
   /// for this client. Returns how many were added.
   Future<int> fillWeekdays(String clientId, Period period, double hours,
-      String description, {String project = '', String activity = ''}) async {
-    final taken = entriesFor(clientId, period).map((e) => e.date.day).toSet();
+      String description,
+      {String project = '', String activity = '', String personId = ''}) async {
+    final taken = entriesFor(clientId, period)
+        .where((e) => e.personId == personId)
+        .map((e) => e.date.day)
+        .toSet();
     var added = 0;
     for (var d = 1; d <= period.days; d++) {
       final date = DateTime(period.year, period.month, d);
@@ -227,13 +233,73 @@ class AppController extends ChangeNotifier {
           hours: hours,
           description: description,
           project: project,
-          activity: activity);
+          activity: activity,
+          personId: personId);
       data.entries.add(e);
       _remember(e);
       added++;
     }
     if (added > 0) await _save();
     return added;
+  }
+
+  // ---- People ----
+
+  /// Other people you can pick when adding hours (not archived).
+  List<Person> get people => settings.activePeople;
+  List<Person> get archivedPeople => settings.people.where((x) => x.archived).toList();
+
+  bool personHasEntries(String id) => data.entries.any((e) => e.personId == id);
+
+  /// Adds or updates [person] and their rate for each client ([rates], by
+  /// client id; null or missing means the client's own rate).
+  Future<void> savePerson(Person person, {Map<String, double?> rates = const {}}) async {
+    person.name = person.name.trim();
+    if (person.name.isEmpty) throw ArgumentError('A person needs a name.');
+    final clash = settings.people.any((x) =>
+        x.id != person.id && x.name.toLowerCase() == person.name.toLowerCase());
+    if (clash || person.name.toLowerCase() == settings.userNameForTimesheet.toLowerCase()) {
+      throw ArgumentError('${person.name} is already on the list.');
+    }
+    final i = settings.people.indexWhere((x) => x.id == person.id);
+    if (i < 0) {
+      settings.people.add(person);
+    } else {
+      settings.people[i] = person;
+    }
+    for (final r in rates.entries) {
+      final client = clientById(r.key);
+      if (client == null) continue;
+      if (r.value == null) {
+        client.personRates.remove(person.id);
+      } else {
+        client.personRates[person.id] = r.value!;
+      }
+    }
+    await _save();
+  }
+
+  /// Deletes a person with no hours. A person with hours is archived
+  /// instead, keeping their entries and rates. Returns true if deleted.
+  Future<bool> removePerson(String id) async {
+    final x = settings.personById(id);
+    if (x == null) return false;
+    final deleted = !personHasEntries(id);
+    if (deleted) {
+      settings.people.remove(x);
+      for (final c in data.clients) {
+        c.personRates.remove(id);
+      }
+    } else {
+      x.archived = true;
+    }
+    await _save();
+    return deleted;
+  }
+
+  Future<void> restorePerson(String id) async {
+    settings.personById(id)?.archived = false;
+    await _save();
   }
 
   // ---- Settings ----
@@ -585,6 +651,7 @@ class AppController extends ChangeNotifier {
   Uint8List _timesheetBytes(InvoiceSnapshot snap, {bool draft = false}) => buildTimesheetXlsx(
         userName: snap.timesheetUserName,
         entries: snap.entries,
+        people: snap.people,
         stamp: draft ? null : snap.issuedAt,
       );
 
