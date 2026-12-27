@@ -316,7 +316,7 @@ void main() {
       expect(old.copies.keys, ['.v1']);
       expect(jsonDecode(old.copies['.v1']!)['formatVersion'], 1);
       expect(m.startupNotice, contains('1 uploaded invoice(s) are issued'));
-      expect((await old.load()).loadedFormatVersion, 2);
+      expect((await old.load()).loadedFormatVersion, AppData.formatVersion);
       expect(old.saves, 1);
     });
 

@@ -76,6 +76,29 @@ const protonFileConflictStrategies = [
   'replace',
 ];
 
+/// Someone whose hours you enter besides your own, e.g. a colleague or a
+/// subcontractor. You are not in this list: entries with no person are
+/// yours. Their hourly rate is set per client (see [Client.personRates]),
+/// because each client has its own currency.
+class Person {
+  Person({String? id, required this.name, this.archived = false}) : id = id ?? newId();
+
+  final String id;
+  String name;
+
+  /// Hidden when adding hours, but kept with all their entries. A person
+  /// with entries is archived, never deleted.
+  bool archived;
+
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'archived': archived};
+
+  factory Person.fromJson(Map<String, Object?> j) => Person(
+        id: j['id'] as String,
+        name: j['name'] as String? ?? '',
+        archived: j['archived'] as bool? ?? false,
+      );
+}
+
 /// Activities offered when you add hours. You can type others too.
 const defaultActivities = ['Development', 'Support', 'Meeting'];
 
@@ -99,8 +122,10 @@ class Settings {
     this.protonCliPath = 'proton-drive',
     this.protonFileConflictStrategy = 'create-new-revision',
     this.invoiceNotes = '',
+    List<Person>? people,
   })  : business = business ?? BusinessDetails(),
-        activities = activities ?? List.of(defaultActivities);
+        activities = activities ?? List.of(defaultActivities),
+        people = people ?? [];
 
   BusinessDetails business;
 
@@ -155,8 +180,27 @@ class Settings {
   /// Optional note under the totals. Empty prints nothing.
   String invoiceNotes;
 
+  /// Other people whose hours you enter. You are not in the list.
+  List<Person> people;
+
+  List<Person> get activePeople => people.where((x) => !x.archived).toList();
+
+  Person? personById(String id) {
+    for (final x in people) {
+      if (x.id == id) return x;
+    }
+    return null;
+  }
+
   String get userNameForTimesheet =>
       timesheetUserName.trim().isNotEmpty ? timesheetUserName.trim() : business.name.trim();
+
+  /// The name in the timesheet's User column: yours for an empty id.
+  String nameOf(String personId) {
+    if (personId.isEmpty) return userNameForTimesheet;
+    final x = personById(personId);
+    return x == null || x.name.trim().isEmpty ? userNameForTimesheet : x.name.trim();
+  }
 
   Map<String, Object?> toJson() => {
         'business': business.toJson(),
@@ -177,6 +221,7 @@ class Settings {
         'protonCliPath': protonCliPath,
         'protonFileConflictStrategy': protonFileConflictStrategy,
         'invoiceNotes': invoiceNotes,
+        'people': people.map((x) => x.toJson()).toList(),
       };
 
   factory Settings.fromJson(Map<String, Object?> j) {
@@ -208,6 +253,12 @@ class Settings {
               ? strategy!
               : 'create-new-revision',
       invoiceNotes: j['invoiceNotes'] as String? ?? '',
+      people: j['people'] is List
+          ? (j['people'] as List)
+              .whereType<Map>()
+              .map((m) => Person.fromJson(m.cast()))
+              .toList()
+          : null,
     );
   }
 }
@@ -226,8 +277,10 @@ class Client {
     this.itemName = 'Software Development',
     List<String>? projects,
     this.archived = false,
+    Map<String, double>? personRates,
   })  : id = id ?? newId(),
-        projects = projects ?? [];
+        projects = projects ?? [],
+        personRates = personRates ?? {};
 
   final String id;
   String name;
@@ -256,6 +309,14 @@ class Client {
   /// and invoices. A client with records is archived, never deleted.
   bool archived;
 
+  /// Hourly rate for each other person (by [Person.id]) on this client's
+  /// work, in this client's currency. Anyone without one, you included, is
+  /// billed at [hourlyRate].
+  Map<String, double> personRates;
+
+  double rateFor(String personId) =>
+      personId.isEmpty ? hourlyRate : personRates[personId] ?? hourlyRate;
+
   Map<String, Object?> toJson() => {
         'id': id,
         'name': name,
@@ -269,6 +330,7 @@ class Client {
         'itemName': itemName,
         'projects': projects,
         'archived': archived,
+        if (personRates.isNotEmpty) 'personRates': personRates,
       };
 
   factory Client.fromJson(Map<String, Object?> j) => Client(
@@ -286,6 +348,12 @@ class Client {
             ? (j['projects'] as List).whereType<String>().toList()
             : null,
         archived: j['archived'] as bool? ?? false,
+        personRates: j['personRates'] is Map
+            ? {
+                for (final e in (j['personRates'] as Map).entries)
+                  if (e.key is String && e.value is num) e.key as String: (e.value as num).toDouble(),
+              }
+            : null,
       );
 }
 
@@ -298,6 +366,7 @@ class TimeEntry {
     this.description = '',
     this.project = '',
     this.activity = '',
+    this.personId = '',
   })  : id = id ?? newId(),
         date = dateOnly(date);
 
@@ -311,6 +380,9 @@ class TimeEntry {
   String project;
   String activity;
 
+  /// Who did the work ([Person.id]); empty means you.
+  String personId;
+
   Map<String, Object?> toJson() => {
         'id': id,
         'clientId': clientId,
@@ -319,6 +391,7 @@ class TimeEntry {
         'description': description,
         'project': project,
         'activity': activity,
+        if (personId.isNotEmpty) 'personId': personId,
       };
 
   factory TimeEntry.fromJson(Map<String, Object?> j) => TimeEntry(
@@ -329,6 +402,7 @@ class TimeEntry {
         description: j['description'] as String? ?? '',
         project: j['project'] as String? ?? '',
         activity: j['activity'] as String? ?? '',
+        personId: j['personId'] as String? ?? '',
       );
 }
 
@@ -484,7 +558,9 @@ class AppData {
   /// 2: invoices have a status (draft or issued), issued ones a snapshot and
   /// file hashes, and there are credit notes. Version 1 files are moved over
   /// when the app loads them (see `locking.dart`).
-  static const formatVersion = 2;
+  /// 3: other people (Settings.people), each entry's person and per-person
+  /// rates on clients. Older files need no change: their entries are yours.
+  static const formatVersion = 3;
 
   /// The format version of the file this was read from.
   int loadedFormatVersion = formatVersion;

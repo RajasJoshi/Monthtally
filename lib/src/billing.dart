@@ -59,11 +59,29 @@ List<TimeEntry> sortByDate(Iterable<TimeEntry> entries) {
   return [for (final e in indexed) e.value];
 }
 
-/// What the invoice bills: all hours of the month as one line, hours x rate.
+/// One person's hours in a month for one client, at their rate.
+class PersonHours {
+  const PersonHours(this.personId, this.hours, this.rate);
+
+  /// Empty for you.
+  final String personId;
+  final double hours;
+  final double rate;
+
+  double get amount => round2(hours * rate);
+}
+
+/// What the invoice bills: all hours of the month as one line.
+///
+/// Each person's hours are billed at their own rate for the client (yours is
+/// the client's rate), and the line's amount is the sum. When everyone has
+/// the same rate the line reads hours x rate as before; when rates differ,
+/// Rate shows the average (amount / hours) and Amount is the exact sum.
 class InvoiceTotals {
   InvoiceTotals._({
     required this.totalHours,
     required this.rate,
+    required this.byPerson,
     required this.subtotal,
     required this.taxLabel,
     required this.taxRatePercent,
@@ -72,15 +90,31 @@ class InvoiceTotals {
   });
 
   factory InvoiceTotals.compute(Client client, Iterable<TimeEntry> entries) {
-    // Sum in hundredths of an hour so 0.1 + 0.2 stays exact.
-    final hundredths =
-        entries.fold<int>(0, (s, e) => s + (e.hours * 100).round());
-    final hours = hundredths / 100;
-    final subtotal = round2(hours * client.hourlyRate);
+    // Sum in hundredths of an hour so 0.1 + 0.2 stays exact. People keep the
+    // order they first appear in.
+    final hundredths = <String, int>{};
+    for (final e in entries) {
+      hundredths[e.personId] = (hundredths[e.personId] ?? 0) + (e.hours * 100).round();
+    }
+    final byPerson = [
+      for (final e in hundredths.entries) PersonHours(e.key, e.value / 100, client.rateFor(e.key)),
+    ];
+    final hours = hundredths.values.fold<int>(0, (s, h) => s + h) / 100;
+    final rates = byPerson.map((x) => x.rate).toSet();
+    final double subtotal;
+    final double rate;
+    if (rates.length <= 1) {
+      rate = rates.isEmpty ? client.hourlyRate : rates.first;
+      subtotal = round2(hours * rate);
+    } else {
+      subtotal = round2(byPerson.fold<double>(0, (s, x) => s + x.hours * x.rate));
+      rate = hours == 0 ? client.hourlyRate : round2(subtotal / hours);
+    }
     final tax = round2(subtotal * client.taxRatePercent / 100);
     return InvoiceTotals._(
       totalHours: hours,
-      rate: client.hourlyRate,
+      rate: rate,
+      byPerson: byPerson,
       subtotal: subtotal,
       taxLabel: client.taxLabel.trim().isEmpty ? 'Tax' : client.taxLabel.trim(),
       taxRatePercent: client.taxRatePercent,
@@ -90,7 +124,15 @@ class InvoiceTotals {
   }
 
   final double totalHours;
+  /// The rate printed on the line: everyone's rate when it is the same,
+  /// otherwise the average.
   final double rate;
+
+  /// Hours and rate for each person, in the order they first appear.
+  final List<PersonHours> byPerson;
+
+  /// True when people on this invoice have different rates.
+  bool get mixedRates => byPerson.map((x) => x.rate).toSet().length > 1;
   final double subtotal;
   final String taxLabel;
   final double taxRatePercent;
@@ -207,6 +249,14 @@ String remoteFolderFor(Settings s, Client client, Period period) {
       ? '$base/${safeFileName(client.name)}/${period.key}'
       : base;
 }
+
+/// Currencies offered in the currency dropdowns; any other 3-letter code can
+/// be added.
+const commonCurrencies = ['INR', 'GBP', 'EUR', 'USD', 'CHF', 'AUD', 'CAD', 'SGD', 'AED', 'JPY'];
+
+/// Error text for a currency code, or null when it is 3 letters.
+String? checkCurrencyCode(String v) =>
+    RegExp(r'^[A-Z]{3}$').hasMatch(v.trim().toUpperCase()) ? null : '3-letter code, e.g. INR';
 
 /// Amount without a currency sign, as in the invoice table: `50,400.00`.
 /// Rupees use Indian grouping (`1,00,000.00`).

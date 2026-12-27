@@ -43,6 +43,7 @@ class InvoiceSnapshot {
     required this.timesheetUserName,
     required this.notes,
     required this.issuedAt,
+    this.people = const {},
     this.signature,
     this.creditFor = '',
     this.creditForDate,
@@ -61,6 +62,10 @@ class InvoiceSnapshot {
   final Client client;
   final List<TimeEntry> entries;
   final String timesheetUserName;
+
+  /// Names of the other people on the timesheet (person id to name), as
+  /// they were when it was issued.
+  final Map<String, String> people;
   final String notes;
   final DateTime issuedAt;
   final Uint8List? signature;
@@ -97,6 +102,10 @@ class InvoiceSnapshot {
         client: Client.fromJson(client.toJson()),
         entries: [for (final e in sortByDate(entries)) TimeEntry.fromJson(e.toJson())],
         timesheetUserName: settings.userNameForTimesheet,
+        people: {
+          for (final e in entries)
+            if (e.personId.isNotEmpty) e.personId: settings.nameOf(e.personId),
+        },
         notes: settings.invoiceNotes,
         issuedAt: issuedAt,
         signature: signature,
@@ -122,6 +131,7 @@ class InvoiceSnapshot {
         client: invoice.client,
         entries: invoice.entries,
         timesheetUserName: invoice.timesheetUserName,
+        people: invoice.people,
         notes: reason.trim().isEmpty ? '' : 'Reason: ${reason.trim()}',
         issuedAt: issuedAt,
         signature: invoice.signature,
@@ -173,6 +183,7 @@ class InvoiceSnapshot {
         'client': client.toJson(),
         'entries': entries.map((e) => e.toJson()).toList(),
         'timesheetUserName': timesheetUserName,
+        if (people.isNotEmpty) 'people': people,
         'notes': notes,
         'issuedAt': issuedAt.toUtc().toIso8601String(),
         'signature': signature == null ? null : base64.encode(signature!),
@@ -206,6 +217,12 @@ class InvoiceSnapshot {
             TimeEntry.fromJson(e.cast()),
         ],
         timesheetUserName: j['timesheetUserName'] as String? ?? '',
+        people: j['people'] is Map
+            ? {
+                for (final e in (j['people'] as Map).entries)
+                  if (e.key is String && e.value is String) e.key as String: e.value as String,
+              }
+            : const {},
         notes: j['notes'] as String? ?? '',
         issuedAt: DateTime.parse(j['issuedAt'] as String),
         signature: j['signature'] is String ? base64.decode(j['signature'] as String) : null,
@@ -259,6 +276,6 @@ Future<int> migrateToV2(AppData data) async {
     }
     issued++;
   }
-  data.loadedFormatVersion = AppData.formatVersion;
+  data.loadedFormatVersion = 2;
   return issued;
 }

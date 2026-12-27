@@ -5,6 +5,28 @@ All notable changes to Monthtally. Versions follow `version:` in
 
 ## 1.1.0 (unreleased)
 
+### Dropdowns
+- Project, Activity and Currency are dropdowns with an arrow instead of typed
+  fields. **Add new…** at the bottom of each adds a value that isn't listed;
+  new projects and activities are offered again next time.
+
+### People
+- **Settings > People**: add others whose hours you enter, each with an
+  hourly rate per client (empty means the client's rate). People with hours
+  are archived, not deleted.
+- **Who** on Add hours and Fill weekdays picks whose hours they are; the
+  timesheet's User column shows that person on each row.
+- The invoice stays one "Software Development" line: Qty is all the hours,
+  Amount is the sum of each person's hours × their rate, and Rate shows the
+  average when rates differ.
+- Data format 3. Existing hours stay yours at the client's rate; the first
+  start keeps a `.v2` copy of the data file. Issued invoices keep their
+  names and rates.
+
+### Timesheet
+- Every cell of the Excel timesheet (header, rows and total) is centred
+  across and up-down.
+
 ### Invoice locking
 - Invoices start as drafts (the PDF says DRAFT) and are locked when issued:
   a snapshot of everything printed on them is kept, the final files are made

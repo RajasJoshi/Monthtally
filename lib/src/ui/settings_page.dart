@@ -8,6 +8,7 @@ import '../billing.dart';
 import '../models.dart';
 import '../upload/uploader.dart';
 import 'common.dart';
+import 'people_section.dart';
 import 'upload_flow.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -99,6 +100,8 @@ class _SettingsPageState extends State<SettingsPage> {
       protonSubfolders: monthSubfolder,
       protonCliPath: t['cli']!.text.trim(),
       protonFileConflictStrategy: strategy,
+      // People are saved as you change them (see PeopleSection).
+      people: c.settings.people,
     );
   }
 
@@ -233,10 +236,16 @@ class _SettingsPageState extends State<SettingsPage> {
                   field('terms', 'Payment terms in days',
                       help: 'Printed as Net 15; the due date is the invoice date plus this.',
                       validator: (v) => whole(v)),
-                  field('currency', 'Currency for new clients',
-                      validator: (v) => RegExp(r'^[A-Za-z]{3}$').hasMatch((v ?? '').trim())
-                          ? null
-                          : '3-letter code, e.g. INR, GBP, EUR'),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: OptionDropdown(
+                      controller: t['currency']!,
+                      label: 'Currency for new clients',
+                      options: commonCurrencies,
+                      normalize: (v) => v.toUpperCase(),
+                      validateNew: checkCurrencyCode,
+                    ),
+                  ),
                   field('notes', 'Note under the totals (optional)', lines: 2),
                   const SectionTitle('Signature'),
                   Row(children: [
@@ -265,6 +274,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       help: 'Empty means your name from above.'),
                   field('activities', 'Activities, separated by commas',
                       help: 'Offered in the Activity column. New ones are added as you log hours.'),
+                  PeopleSection(controller: c),
                   const SectionTitle('Files'),
                   Row(children: [
                     Expanded(

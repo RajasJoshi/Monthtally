@@ -89,12 +89,25 @@ Future<List<String>> runSelfChecks(AppController c, Directory out) async {
     );
   }
 
+  // Someone else's hour at their own rate, on the same one-line invoice.
+  final helper = Person(name: 'Helper');
+  await c.savePerson(helper, rates: {client.id: 600});
+  await c.saveEntry(TimeEntry(
+    clientId: client.id,
+    date: DateTime(2026, 11, 4),
+    hours: 1,
+    project: 'Alpha',
+    activity: 'Support',
+    description: 'Self-test',
+    personId: helper.id,
+  ));
+
   final draft = await c.generate(client.id, const Period(2026, 11));
   check(draft.isDraft, 'draft made');
   final r = await c.issue(draft);
   check(r.isIssued && r.snapshot != null, 'invoice issued with a snapshot');
   check(r.number == 'INV-000040', 'invoice number INV-000040');
-  check(r.total == 5040, 'total 10.5 h x 480 = 5040');
+  check(r.total == 5640, 'total 10.5 h x 480 + 1 h x 600 = 5640');
 
   final pdf = File(r.invoicePath);
   check(pdf.existsSync(), 'invoice PDF written');
@@ -111,6 +124,8 @@ Future<List<String>> runSelfChecks(AppController c, Directory out) async {
     header.join(',') == 'Project,Date,User,Activity,Comment,Hours',
     'timesheet has the six columns',
   );
+  final users = [for (var i = 1; i < sheet.maxRows; i++) sheet.row(i)[2]?.value?.toString()];
+  check(users.contains('Sample') && users.contains('Helper'), 'timesheet shows each person');
 
   final files = await c.checkFiles(r);
   check(files.pdf == FileCheck.ok && files.timesheet == FileCheck.ok,

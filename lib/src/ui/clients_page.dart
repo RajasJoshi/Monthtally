@@ -176,6 +176,8 @@ class _ClientDialogState extends State<ClientDialog> {
       reference: reference.text.trim(),
       itemName: itemName.text.trim(),
       projects: [for (final p in projects) p.name],
+      // Other people's rates are set with each person in Settings.
+      personRates: Map.of(widget.client?.personRates ?? const {}),
     );
     Navigator.pop(context, ClientEdit(c, {
       for (final p in projects)
@@ -321,13 +323,13 @@ class _ClientDialogState extends State<ClientDialog> {
                   decoration: const InputDecoration(labelText: 'Email (optional)')),
               Row(children: [
                 SizedBox(
-                  width: 110,
-                  child: TextFormField(
+                  width: 180,
+                  child: OptionDropdown(
                     controller: currency,
-                    decoration: const InputDecoration(labelText: 'Currency'),
-                    validator: (v) => RegExp(r'^[A-Za-z]{3}$').hasMatch((v ?? '').trim())
-                        ? null
-                        : '3 letters',
+                    label: 'Currency',
+                    options: commonCurrencies,
+                    normalize: (v) => v.toUpperCase(),
+                    validateNew: checkCurrencyCode,
                   ),
                 ),
                 const SizedBox(width: 16),

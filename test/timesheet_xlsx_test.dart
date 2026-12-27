@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:archive/archive.dart';
 import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthtally/src/export/timesheet_xlsx.dart';
@@ -61,6 +64,33 @@ void main() {
       final cell = sheet.cell(CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: row));
       expect(cell.cellStyle?.numberFormat ?? NumFormat.standard_0, NumFormat.standard_0,
           reason: 'row ${row + 1}');
+    }
+  });
+
+  test('every cell is centred, across and up-down', () {
+    // The excel package doesn't read alignment back, so this reads the file's
+    // XML: each cell with a value points (s="n") at a style that centres it.
+    final zip = ZipDecoder()
+        .decodeBytes(buildTimesheetXlsx(userName: 'Sam', entries: sampleEntries('c')));
+    String part(String name) => utf8.decode(zip.findFile(name)!.content as List<int>);
+    final xfs = RegExp(r'<cellXfs[^>]*>(.*?)</cellXfs>', dotAll: true)
+        .firstMatch(part('xl/styles.xml'))!
+        .group(1)!;
+    final styles = RegExp(r'<xf\b[^>]*?(?:/>|>.*?</xf>)', dotAll: true)
+        .allMatches(xfs)
+        .map((m) => m.group(0)!)
+        .toList();
+    bool centred(int i) =>
+        styles[i].contains('horizontal="center"') && styles[i].contains('vertical="center"');
+    final cells = RegExp(r'<c r="([A-Z]+\d+)"([^>]*)>(.*?)</c>', dotAll: true)
+        .allMatches(part('xl/worksheets/sheet1.xml'))
+        .where((m) => m.group(3)!.contains('<v>') || m.group(3)!.contains('<is>'))
+        .toList();
+    expect(cells, hasLength(6 + 4 * 6 + 1), reason: 'header, four rows and the total');
+    for (final m in cells) {
+      final s = RegExp(r's="(\d+)"').firstMatch(m.group(2)!);
+      expect(s, isNotNull, reason: '${m.group(1)} has no style');
+      expect(centred(int.parse(s!.group(1)!)), isTrue, reason: '${m.group(1)} is not centred');
     }
   });
 }
