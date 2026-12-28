@@ -3,7 +3,7 @@
 All notable changes to Monthtally. Versions follow `version:` in
 `pubspec.yaml`; a `v<version>` tag builds a draft release.
 
-## 1.3.0 (unreleased)
+## 1.3.0 (2026-12-28)
 
 ### A more modern look
 - New theme: the bundled Ubuntu font for the whole app, a calm indigo, flat
