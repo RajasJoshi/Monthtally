@@ -49,8 +49,16 @@ class _ClientsPageState extends State<ClientsPage> {
         ? 'no tax'
         : '${c.taxLabel.isEmpty ? 'Tax' : c.taxLabel} ${formatHours(c.taxRatePercent)}%';
     final keep = controller.hasRecords(c.id);
+    final scheme = Theme.of(context).colorScheme;
     return ListTile(
-      title: Text(c.archived ? '${c.name} (archived)' : c.name),
+      contentPadding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+      leading: CircleAvatar(
+        backgroundColor: c.archived ? scheme.surfaceContainerHighest : scheme.primaryContainer,
+        foregroundColor: c.archived ? scheme.onSurfaceVariant : scheme.onPrimaryContainer,
+        child: Text(c.name.trim().isEmpty ? '?' : c.name.trim()[0].toUpperCase()),
+      ),
+      title: Text(c.archived ? '${c.name} (archived)' : c.name,
+          style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Text('${c.itemName}, ${formatMoney(c.hourlyRate, c.currency)} per hour, $tax'
           '${c.projects.isEmpty ? '' : '  ·  projects: ${c.projects.join(', ')}'}'),
       onTap: () => _edit(context, c),
@@ -88,12 +96,18 @@ class _ClientsPageState extends State<ClientsPage> {
         label: const Text('Add client'),
       ),
       body: clients.isEmpty
-          ? const Center(child: Text('No clients yet. Add one to start a timesheet.'))
-          : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+          ? const EmptyState(
+              icon: Icons.business_outlined,
+              message: 'No clients yet. Add one to start a timesheet.')
+          : ListView.builder(
+              padding: const EdgeInsets.only(bottom: 96),
               itemCount: clients.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
-              itemBuilder: (context, i) => _tile(context, clients[i]),
+              itemBuilder: (context, i) => PageBody(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Card(child: _tile(context, clients[i])),
+                ),
+              ),
             ),
     );
   }
@@ -230,7 +244,7 @@ class _ClientDialogState extends State<ClientDialog> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Projects', style: theme.textTheme.titleSmall),
         Text('Offered in the Project column of the timesheet. The invoice stays '
-            'one line for all projects. New projects you type when logging hours '
+            'one line for all projects. New projects you add when logging hours '
             'are added here too.',
             style: theme.textTheme.bodySmall),
         const SizedBox(height: 4),
@@ -300,7 +314,7 @@ class _ClientDialogState extends State<ClientDialog> {
         child: Form(
           key: _form,
           child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
+            child: Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
               TextFormField(
                   controller: name,
                   autofocus: true,

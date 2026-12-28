@@ -143,12 +143,14 @@ class _TimesheetPageState extends State<TimesheetPage> {
     if (cl == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Timesheet')),
-        body: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Add a client first: who you bill, the hourly rate and currency.'),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: widget.onAddClient, child: const Text('Add a client')),
-          ]),
+        body: EmptyState(
+          icon: Icons.business_center_outlined,
+          message: 'Add a client first: who you bill, the hourly rate and currency.',
+          action: FilledButton.icon(
+            onPressed: widget.onAddClient,
+            icon: const Icon(Icons.add),
+            label: const Text('Add a client'),
+          ),
         ),
       );
     }
@@ -157,15 +159,22 @@ class _TimesheetPageState extends State<TimesheetPage> {
     final totals = InvoiceTotals.compute(cl, entries);
     final invoice = c.invoiceFor(cl.id, period);
     final changed = invoice == null ? null : c.hoursChangedSinceIssue(invoice);
-    final dayFmt = DateFormat('EEE d MMM', 'en_US');
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    // Entries by day, in date order (entriesFor already sorts them).
+    final days = <DateTime, List<TimeEntry>>{};
+    for (final e in entries) {
+      days.putIfAbsent(e.date, () => []).add(e);
+    }
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Timesheet'),
         actions: [
-          TextButton.icon(
+          OutlinedButton.icon(
             onPressed: () => _fillWeekdays(cl),
-            icon: const Icon(Icons.date_range),
+            icon: const Icon(Icons.date_range_outlined),
             label: const Text('Fill weekdays'),
           ),
           const SizedBox(width: 8),
@@ -174,148 +183,170 @@ class _TimesheetPageState extends State<TimesheetPage> {
             icon: const Icon(Icons.add),
             label: const Text('Add hours'),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 28),
         ],
       ),
       body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: Row(children: [
-            SizedBox(
-              width: 280,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey(cl.id),
-                initialValue: cl.id,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Bill to'),
-                items: [
-                  for (final x in c.clients) DropdownMenuItem(value: x.id, child: Text(x.name)),
-                ],
-                onChanged: (v) => setState(() => clientId = v),
+        PageBody(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const SizedBox(height: 8),
+            Row(children: [
+              SizedBox(
+                width: 300,
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey(cl.id),
+                  initialValue: cl.id,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Bill to',
+                    prefixIcon: Icon(Icons.business_outlined),
+                  ),
+                  items: [
+                    for (final x in c.clients) DropdownMenuItem(value: x.id, child: Text(x.name)),
+                  ],
+                  onChanged: (v) => setState(() => clientId = v),
+                ),
               ),
-            ),
-            const SizedBox(width: 24),
-            IconButton(
-                tooltip: 'Previous month',
-                onPressed: () => setState(() => period = period.previous),
-                icon: const Icon(Icons.chevron_left)),
-            SizedBox(
-              width: 150,
-              child: Text(period.label,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleMedium),
-            ),
-            IconButton(
-                tooltip: 'Next month',
-                onPressed: () => setState(() => period = period.next),
-                icon: const Icon(Icons.chevron_right)),
+              const SizedBox(width: 16),
+              _MonthSwitcher(
+                period: period,
+                onPrevious: () => setState(() => period = period.previous),
+                onNext: () => setState(() => period = period.next),
+              ),
+              const Spacer(),
+              _InvoiceStatus(invoice: invoice),
+            ]),
+            const SizedBox(height: 16),
+            Wrap(spacing: 12, runSpacing: 12, children: [
+              StatTile('Hours', formatHours(totals.totalHours), icon: Icons.schedule),
+              StatTile('Amount', formatMoney(totals.total, cl.currency),
+                  icon: Icons.payments_outlined),
+              StatTile('Days worked', '${days.length}', icon: Icons.event_available_outlined),
+              StatTile(
+                  totals.mixedRates ? 'Average rate' : 'Rate',
+                  '${formatMoney(totals.rate, cl.currency)}/h',
+                  icon: Icons.sell_outlined),
+            ]),
+            const SizedBox(height: 16),
           ]),
         ),
-        const Divider(height: 1),
         Expanded(
           child: entries.isEmpty
-              ? Center(child: Text('No hours for ${cl.name} in ${period.label} yet.'))
-              : ListView.separated(
-                  itemCount: entries.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, i) {
-                    final e = entries[i];
-                    final tags = [
-                      if (c.settings.people.isNotEmpty) c.settings.nameOf(e.personId),
-                      e.project,
-                      e.activity,
-                    ].where((s) => s.isNotEmpty).join(' · ');
-                    return ListTile(
-                      dense: true,
-                      leading: SizedBox(width: 90, child: Text(dayFmt.format(e.date))),
-                      title: Text(e.description.isEmpty ? '(no comment)' : e.description),
-                      subtitle: tags.isEmpty ? null : Text(tags),
-                      onTap: () => _editEntry(cl, entry: e),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text('${formatHours(e.hours)} h'),
-                        IconButton(
-                          tooltip: 'Copy to another day',
-                          icon: const Icon(Icons.copy_outlined, size: 20),
-                          onPressed: () =>
-                              _editEntry(cl, template: e, date: nextWorkingDay(e.date)),
+              ? EmptyState(
+                  icon: Icons.edit_calendar_outlined,
+                  message: 'No hours for ${cl.name} in ${period.label} yet.',
+                  action: FilledButton.tonalIcon(
+                    onPressed: () => _editEntry(cl),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add the first hours'),
+                  ),
+                )
+              : ListView(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  children: [
+                    for (final day in days.entries)
+                      PageBody(
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _DayCard(
+                            date: day.key,
+                            entries: day.value,
+                            showPeople: c.settings.people.isNotEmpty,
+                            nameOf: c.settings.nameOf,
+                            onEdit: (e) => _editEntry(cl, entry: e),
+                            onCopy: (e) =>
+                                _editEntry(cl, template: e, date: nextWorkingDay(e.date)),
+                            onDelete: (e) async {
+                              if (await confirmInvoicedMonthEdit(context, c, cl.id, [e.date])) {
+                                await c.deleteEntry(e.id);
+                              }
+                            },
+                          ),
                         ),
-                        IconButton(
-                          tooltip: 'Delete',
-                          icon: const Icon(Icons.delete_outline, size: 20),
-                          onPressed: () async {
-                            if (await confirmInvoicedMonthEdit(context, c, cl.id, [e.date])) {
-                              await c.deleteEntry(e.id);
-                            }
-                          },
-                        ),
-                      ]),
-                    );
-                  },
+                      ),
+                  ],
                 ),
         ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(
-                  totals.mixedRates
-                      ? '${formatHours(totals.totalHours)} hours = '
-                          '${formatMoney(totals.total, cl.currency)}'
-                          '${totals.hasTax ? ' incl. ${totals.taxLabel}' : ''}'
-                      : '${formatHours(totals.totalHours)} hours × '
-                          '${formatMoney(totals.rate, cl.currency)} = '
-                          '${formatMoney(totals.total, cl.currency)}'
-                          '${totals.hasTax ? ' incl. ${totals.taxLabel}' : ''}',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                if (totals.byPerson.length > 1)
-                  Text(totals.byPerson
-                      .map((x) => '${c.settings.nameOf(x.personId)} ${formatHours(x.hours)} h × '
-                          '${formatMoney(x.rate, cl.currency)}')
-                      .join(', ')),
-                const SizedBox(height: 4),
-                Text(_invoiceLine(cl, invoice)),
-                if (changed != null)
-                  Text(
-                    'Hours changed since ${invoice!.number} was issued: '
-                    '${formatHours(changed.issued)} h on the invoice, ${formatHours(changed.now)} h now. '
-                    'To bill the change, make a credit note on the Invoices page, then a new invoice.',
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
-                  ),
-              ]),
+        Material(
+          color: scheme.surfaceContainerLow,
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6))),
             ),
-            if (invoice != null) ...[
-              TextButton.icon(
-                onPressed: () => openWithSystem(p.dirname(invoice.invoicePath)),
-                icon: const Icon(Icons.folder_open),
-                label: const Text('Open folder'),
+            child: PageBody(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(
+                        totals.mixedRates
+                            ? '${formatHours(totals.totalHours)} hours = '
+                                '${formatMoney(totals.total, cl.currency)}'
+                                '${totals.hasTax ? ' incl. ${totals.taxLabel}' : ''}'
+                            : '${formatHours(totals.totalHours)} hours × '
+                                '${formatMoney(totals.rate, cl.currency)} = '
+                                '${formatMoney(totals.total, cl.currency)}'
+                                '${totals.hasTax ? ' incl. ${totals.taxLabel}' : ''}',
+                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      if (totals.byPerson.length > 1)
+                        Text(
+                            totals.byPerson
+                                .map((x) =>
+                                    '${c.settings.nameOf(x.personId)} ${formatHours(x.hours)} h × '
+                                    '${formatMoney(x.rate, cl.currency)}')
+                                .join(', '),
+                            style: theme.textTheme.bodySmall),
+                      const SizedBox(height: 2),
+                      Text(_invoiceLine(cl, invoice),
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: scheme.onSurfaceVariant)),
+                      if (changed != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Hours changed since ${invoice!.number} was issued: '
+                            '${formatHours(changed.issued)} h on the invoice, ${formatHours(changed.now)} h now. '
+                            'To bill the change, make a credit note on the Invoices page, then a new invoice.',
+                            style: TextStyle(color: scheme.error),
+                          ),
+                        ),
+                    ]),
+                  ),
+                  if (invoice != null) ...[
+                    TextButton.icon(
+                      onPressed: () => openWithSystem(p.dirname(invoice.invoicePath)),
+                      icon: const Icon(Icons.folder_open_outlined),
+                      label: const Text('Open folder'),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (invoice != null && invoice.isIssued)
+                    FilledButton.icon(
+                      onPressed: busy ? null : () => runUpload(context, c, invoice),
+                      icon: const Icon(Icons.cloud_upload_outlined),
+                      label: const Text('Upload to Proton Drive'),
+                    )
+                  else ...[
+                    OutlinedButton.icon(
+                      onPressed: busy || entries.isEmpty ? null : () => _generate(cl),
+                      icon: const Icon(Icons.description_outlined),
+                      label: Text(invoice == null ? 'Make draft invoice' : 'Make draft again'),
+                    ),
+                    if (invoice != null) ...[
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: busy ? null : () => issueInvoice(context, c, invoice),
+                        icon: const Icon(Icons.lock_outline),
+                        label: Text('Issue ${invoice.number}'),
+                      ),
+                    ],
+                  ],
+                ]),
               ),
-              const SizedBox(width: 8),
-            ],
-            if (invoice != null && invoice.isIssued)
-              FilledButton.icon(
-                onPressed: busy ? null : () => runUpload(context, c, invoice),
-                icon: const Icon(Icons.cloud_upload_outlined),
-                label: const Text('Upload to Proton Drive'),
-              )
-            else ...[
-              OutlinedButton.icon(
-                onPressed: busy || entries.isEmpty ? null : () => _generate(cl),
-                icon: const Icon(Icons.description_outlined),
-                label: Text(invoice == null ? 'Make draft invoice' : 'Make draft again'),
-              ),
-              if (invoice != null) ...[
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: busy ? null : () => issueInvoice(context, c, invoice),
-                  icon: const Icon(Icons.lock_outline),
-                  label: Text('Issue ${invoice.number}'),
-                ),
-              ],
-            ],
-          ]),
+            ),
+          ),
         ),
       ]),
     );
@@ -335,6 +366,176 @@ class _TimesheetPageState extends State<TimesheetPage> {
         : 'Uploaded ${formatDate(invoice.uploadedAt!)}.';
     return '${invoice.number} issued ${formatDate(invoice.issueDate)}, due '
         '${formatDate(invoice.dueDate)}, locked. $upload$before';
+  }
+}
+
+/// "‹ November 2026 ›" in one rounded box.
+class _MonthSwitcher extends StatelessWidget {
+  const _MonthSwitcher({required this.period, required this.onPrevious, required this.onNext});
+  final Period period;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      height: 52,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        color: theme.inputDecorationTheme.fillColor,
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        IconButton(
+            tooltip: 'Previous month', onPressed: onPrevious, icon: const Icon(Icons.chevron_left)),
+        SizedBox(
+          width: 150,
+          child: Text(period.label,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        ),
+        IconButton(tooltip: 'Next month', onPressed: onNext, icon: const Icon(Icons.chevron_right)),
+      ]),
+    );
+  }
+}
+
+/// The month's invoice state as a coloured pill.
+class _InvoiceStatus extends StatelessWidget {
+  const _InvoiceStatus({required this.invoice});
+  final InvoiceRecord? invoice;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = invoice;
+    if (r == null) {
+      return const StatusChip('No invoice yet', tone: StatusTone.muted, icon: Icons.remove_circle_outline);
+    }
+    if (r.isDraft) {
+      return StatusChip('Draft ${r.number}', tone: StatusTone.warning, icon: Icons.edit_note);
+    }
+    if (r.uploadedAt != null) {
+      return StatusChip('${r.number} uploaded', tone: StatusTone.success, icon: Icons.cloud_done_outlined);
+    }
+    return StatusChip('${r.number} issued', tone: StatusTone.info, icon: Icons.lock_outline);
+  }
+}
+
+/// One day of the timesheet: the date and the day's hours on top, then
+/// each entry.
+class _DayCard extends StatelessWidget {
+  const _DayCard({
+    required this.date,
+    required this.entries,
+    required this.showPeople,
+    required this.nameOf,
+    required this.onEdit,
+    required this.onCopy,
+    required this.onDelete,
+  });
+
+  final DateTime date;
+  final List<TimeEntry> entries;
+  final bool showPeople;
+  final String Function(String personId) nameOf;
+  final void Function(TimeEntry) onEdit, onCopy, onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dayHours = entries.fold<int>(0, (s, e) => s + (e.hours * 100).round()) / 100;
+    return Card(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+          child: Row(children: [
+            Text(DateFormat('EEEE', 'en_US').format(date),
+                style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(width: 8),
+            Text(DateFormat('d MMMM', 'en_US').format(date),
+                style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant)),
+            const Spacer(),
+            Text('${formatHours(dayHours)} h',
+                style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant)),
+          ]),
+        ),
+        for (var i = 0; i < entries.length; i++) ...[
+          if (i > 0) const Divider(indent: 16, endIndent: 16),
+          _EntryRow(
+            entry: entries[i],
+            tags: [
+              if (showPeople) nameOf(entries[i].personId),
+              entries[i].project,
+              entries[i].activity,
+            ].where((s) => s.isNotEmpty).join(' · '),
+            onEdit: () => onEdit(entries[i]),
+            onCopy: () => onCopy(entries[i]),
+            onDelete: () => onDelete(entries[i]),
+          ),
+        ],
+        const SizedBox(height: 4),
+      ]),
+    );
+  }
+}
+
+class _EntryRow extends StatelessWidget {
+  const _EntryRow({
+    required this.entry,
+    required this.tags,
+    required this.onEdit,
+    required this.onCopy,
+    required this.onDelete,
+  });
+
+  final TimeEntry entry;
+  final String tags;
+  final VoidCallback onEdit, onCopy, onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return InkWell(
+      onTap: onEdit,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(entry.description.isEmpty ? '(no comment)' : entry.description,
+                  style: theme.textTheme.bodyLarge),
+              if (tags.isNotEmpty)
+                Text(tags,
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+            ]),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: scheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Text('${formatHours(entry.hours)} h',
+                style: theme.textTheme.labelLarge?.copyWith(
+                    color: scheme.onSecondaryContainer, fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: 'Copy to another day',
+            icon: const Icon(Icons.copy_outlined, size: 20),
+            onPressed: onCopy,
+          ),
+          IconButton(
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline, size: 20),
+            onPressed: onDelete,
+          ),
+        ]),
+      ),
+    );
   }
 }
 
@@ -493,7 +694,7 @@ class _EntryDialogState extends State<EntryDialog> {
         width: 480,
         child: Form(
           key: _form,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          child: Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.event),
@@ -646,7 +847,7 @@ class _FillWeekdaysDialogState extends State<FillWeekdaysDialog> {
         width: 460,
         child: Form(
           key: _form,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          child: Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
             const Text('Adds one entry on every Monday to Friday that has no hours yet. '
                 'Edit or delete single days afterwards, e.g. holidays.'),
             if (widget.people.isNotEmpty)

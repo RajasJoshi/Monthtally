@@ -169,7 +169,7 @@ class _PersonDialogState extends State<PersonDialog> {
         width: 440,
         child: Form(
           key: _form,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          child: Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
             TextFormField(
               controller: name,
               autofocus: widget.person == null,
