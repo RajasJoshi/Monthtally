@@ -3,6 +3,21 @@
 All notable changes to Monthtally. Versions follow `version:` in
 `pubspec.yaml`; a `v<version>` tag builds a draft release.
 
+## 1.3.0 (unreleased)
+
+### Analytics
+- New **Analytics** page, worked out on your computer from your own data
+  file (no tracking, nothing sent anywhere): hours, days worked, hours per
+  day, what the hours are worth (each person's hours × their rate, in the
+  client's currency) and what was invoiced (issued invoices no credit note
+  cancelled).
+- Hours by type of task (activity), project, client, person and day of the
+  week, with each one's share and worth, plus hours per month.
+- This month against last month.
+- Filters: period (this month, last month, last 3, 6 or 12 months, this
+  financial year April to March, all time), client (archived ones too) and
+  who.
+
 ## 1.2.0 (2026-12-27)
 
 ### Dropdowns

@@ -33,6 +33,7 @@ The screenshots use made-up sample data.
 - [Build and run](#build-and-run)
 - [First-time setup](#first-time-setup)
 - [Each month](#each-month)
+- [Analytics](#analytics)
 - [Invoice locking](#invoice-locking)
 - [Keeping records](#keeping-records)
 - [Where your data is](#where-your-data-is)
@@ -133,6 +134,20 @@ the folder you choose.
 4. **Upload to Proton Drive**. Both files go to
    `/my-files/Invoices/<client>/<yyyy-MM>`, and missing folders are created.
    Only issued invoices are uploaded.
+
+## Analytics
+
+The **Analytics** page shows where your hours went, from your own data file
+only; nothing is tracked or sent anywhere.
+
+- **Totals:** hours, days worked, hours per day worked, what the hours are
+  worth (each person's hours × their rate for the client, in its currency)
+  and what was invoiced (issued invoices that no credit note cancelled).
+- **Breakdowns:** hours by type of task (activity), project, client, person
+  and day of the week, each with a bar, its share and its worth; hours per
+  month as a chart; this month against last month.
+- **Filters:** period (this month, last month, last 3, 6 or 12 months, this
+  financial year April to March, all time), client and who.
 
 ## Invoice locking
 
@@ -359,6 +374,7 @@ lib/src/migrate.dart                copies data from the app's old name on first
 lib/src/models.dart                 settings, clients, time entries, invoices
 lib/src/billing.dart                totals, numbering, dates, file names
 lib/src/locking.dart                snapshots, file hashes, moving old data
+lib/src/analytics.dart              numbers for the Analytics page
 lib/src/store.dart                  JSON data file
 lib/src/app_controller.dart         make files, upload, save
 lib/src/export/timesheet_xlsx.dart  Excel timesheet

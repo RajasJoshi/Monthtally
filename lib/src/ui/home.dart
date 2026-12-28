@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../upload/uploader.dart';
+import 'analytics_page.dart';
 import 'clients_page.dart';
 import 'invoices_page.dart';
 import 'settings_page.dart';
@@ -56,8 +57,9 @@ class _HomePageState extends State<HomePage> {
             tool != null &&
             (tool.state == DriveState.toolMissing || tool.state == DriveState.toolTooOld);
         final pages = [
-          TimesheetPage(controller: c, onAddClient: () => setState(() => index = 2)),
+          TimesheetPage(controller: c, onAddClient: () => setState(() => index = 3)),
           InvoicesPage(controller: c),
+          AnalyticsPage(controller: c),
           ClientsPage(controller: c),
           SettingsPage(controller: c),
         ];
@@ -85,7 +87,7 @@ class _HomePageState extends State<HomePage> {
                 content: Text('Uploading to Proton Drive won\'t work yet: ${tool.message}'),
                 actions: [
                   TextButton(
-                      onPressed: () => setState(() => index = 3),
+                      onPressed: () => setState(() => index = 4),
                       child: const Text('Open Settings')),
                   TextButton(
                       onPressed: () => setState(() => toolBannerClosed = true),
@@ -103,6 +105,8 @@ class _HomePageState extends State<HomePage> {
                         icon: Icon(Icons.schedule), label: Text('Timesheet')),
                     NavigationRailDestination(
                         icon: Icon(Icons.receipt_long_outlined), label: Text('Invoices')),
+                    NavigationRailDestination(
+                        icon: Icon(Icons.insights_outlined), label: Text('Analytics')),
                     NavigationRailDestination(
                         icon: Icon(Icons.people_outline), label: Text('Clients')),
                     NavigationRailDestination(
