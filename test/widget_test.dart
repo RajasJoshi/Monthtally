@@ -31,7 +31,7 @@ class ToolOnlyUploader implements DriveUploader {
 /// Opens the dropdown labelled [label] and picks [item].
 Future<void> pick(WidgetTester tester, String label, String item) async {
   final field = find.ancestor(
-      of: find.text(label), matching: find.byWidgetPredicate((w) => w is DropdownButtonFormField<String>));
+      of: find.text(label), matching: find.byWidgetPredicate((w) => w is DropdownButtonFormField));
   await tester.ensureVisible(field.first);
   await tester.tap(field.first);
   await tester.pumpAndSettle();
@@ -345,5 +345,19 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(c.clients.single.currency, 'SEK');
+  });
+
+  testWidgets('analytics shows hours by type of task, from your own data', (tester) async {
+    final client = sampleClient();
+    final c = await pump(tester, AppData(clients: [client], entries: sampleEntries(client.id)));
+    await tester.tap(find.text('Analytics').last);
+    await tester.pumpAndSettle();
+    expect(find.text('10.5'), findsWidgets);
+    expect(find.text('By type of task (activity)'), findsOneWidget);
+    expect(find.text('Development'), findsOneWidget);
+    expect(find.text('9.5 h'), findsWidgets);
+    await pick(tester, 'Period', 'Last month'); // October: the clock says 20 Nov
+    expect(find.text('No hours in this period yet.'), findsOneWidget);
+    expect(c.data.entries, hasLength(4), reason: 'analytics only reads');
   });
 }
