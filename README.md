@@ -388,7 +388,7 @@ tool/sbom.dart                      CycloneDX SBOM for a build
 tool/self_test_installed.sh         self-test of an installed package
 packaging/                          .deb, Arch package, desktop entry, icon
 .github/workflows/                  CI (tests), build (self-test, SBOM), release (on a tag)
-lib/src/ui/                         screens (people_section.dart: Settings > People)
+lib/src/ui/                         screens (theme.dart: the look; people_section.dart: Settings > People)
 assets/fonts/                       Ubuntu font (Ubuntu Font Licence 1.0)
 docs/screenshots/                   README pictures (made-up data)
 ```

@@ -6,6 +6,7 @@ import 'analytics_page.dart';
 import 'clients_page.dart';
 import 'invoices_page.dart';
 import 'settings_page.dart';
+import 'theme.dart';
 import 'timesheet_page.dart';
 
 class MonthtallyApp extends StatelessWidget {
@@ -17,9 +18,8 @@ class MonthtallyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Monthtally',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: const Color(0xFF1F4E79)),
-      darkTheme: ThemeData(
-          colorSchemeSeed: const Color(0xFF1F4E79), brightness: Brightness.dark),
+      theme: monthtallyTheme(Brightness.light),
+      darkTheme: monthtallyTheme(Brightness.dark),
       home: HomePage(controller: controller),
     );
   }
@@ -99,27 +99,73 @@ class _HomePageState extends State<HomePage> {
                 NavigationRail(
                   selectedIndex: index,
                   labelType: NavigationRailLabelType.all,
+                  minWidth: 88,
+                  leading: const Padding(
+                    padding: EdgeInsets.only(top: 12, bottom: 20),
+                    child: _Brand(),
+                  ),
                   onDestinationSelected: (i) => setState(() => index = i),
                   destinations: const [
                     NavigationRailDestination(
-                        icon: Icon(Icons.schedule), label: Text('Timesheet')),
+                        icon: Icon(Icons.schedule_outlined),
+                        selectedIcon: Icon(Icons.schedule),
+                        label: Text('Timesheet')),
                     NavigationRailDestination(
-                        icon: Icon(Icons.receipt_long_outlined), label: Text('Invoices')),
+                        icon: Icon(Icons.receipt_long_outlined),
+                        selectedIcon: Icon(Icons.receipt_long),
+                        label: Text('Invoices')),
                     NavigationRailDestination(
-                        icon: Icon(Icons.insights_outlined), label: Text('Analytics')),
+                        icon: Icon(Icons.insights_outlined),
+                        selectedIcon: Icon(Icons.insights),
+                        label: Text('Analytics')),
                     NavigationRailDestination(
-                        icon: Icon(Icons.people_outline), label: Text('Clients')),
+                        icon: Icon(Icons.people_outline),
+                        selectedIcon: Icon(Icons.people),
+                        label: Text('Clients')),
                     NavigationRailDestination(
-                        icon: Icon(Icons.settings_outlined), label: Text('Settings')),
+                        icon: Icon(Icons.settings_outlined),
+                        selectedIcon: Icon(Icons.settings),
+                        label: Text('Settings')),
                   ],
                 ),
-                const VerticalDivider(width: 1),
-                Expanded(child: pages[index]),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    child: KeyedSubtree(key: ValueKey(index), child: pages[index]),
+                  ),
+                ),
               ]),
             ),
           ]),
         );
       },
+    );
+  }
+}
+
+/// The app's mark at the top of the navigation: a calendar tile in the
+/// brand colour.
+class _Brand extends StatelessWidget {
+  const _Brand();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: 'Monthtally',
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [scheme.primary, scheme.tertiary],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Icon(Icons.calendar_month, color: scheme.onPrimary, size: 24),
+      ),
     );
   }
 }

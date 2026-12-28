@@ -25,85 +25,140 @@ class InvoicesPage extends StatelessWidget {
     return '$issued, locked, $upload';
   }
 
+  Widget _chip(InvoiceRecord r, bool missing) {
+    if (missing) return const StatusChip('Files missing', tone: StatusTone.muted, icon: Icons.error_outline);
+    if (r.isDraft) return const StatusChip('Draft', tone: StatusTone.warning, icon: Icons.edit_note);
+    if (r.isCreditNote) return const StatusChip('Credit note', tone: StatusTone.neutral, icon: Icons.undo);
+    if (r.creditedBy.isNotEmpty) {
+      return const StatusChip('Cancelled', tone: StatusTone.muted, icon: Icons.block);
+    }
+    if (r.uploadedAt != null) {
+      return const StatusChip('Uploaded', tone: StatusTone.success, icon: Icons.cloud_done_outlined);
+    }
+    return const StatusChip('Issued', tone: StatusTone.info, icon: Icons.lock_outline);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = controller;
     final invoices = c.invoicesNewestFirst;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Invoices')),
       body: invoices.isEmpty
-          ? const Center(
-              child: Text('No invoices yet. Make one from the Timesheet page.'))
-          : ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          ? const EmptyState(
+              icon: Icons.receipt_long_outlined,
+              message: 'No invoices yet. Make one from the Timesheet page.')
+          : ListView.builder(
+              padding: const EdgeInsets.only(bottom: 24),
               itemCount: invoices.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (context, i) {
                 final r = invoices[i];
                 final missing = !File(r.invoicePath).existsSync();
                 final amount = r.isCreditNote
                     ? '−${formatMoney(r.total, r.currency)}'
                     : formatMoney(r.total, r.currency);
-                return ListTile(
-                  leading: Icon(r.isDraft
-                      ? Icons.edit_note
-                      : r.isCreditNote
-                          ? Icons.undo
-                          : Icons.lock_outline),
-                  title: Text('${r.number}  ·  ${c.clientNameOf(r)}'),
-                  subtitle: Text(
-                      '${Period(r.year, r.month).label}  ·  $amount'
-                      '${r.isCreditNote ? '' : '  ·  due ${formatDate(r.dueDate)}'}'
-                      '  ·  ${missing ? 'Files missing' : _status(r)}'),
-                  trailing: Wrap(spacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                    IconButton(
-                      tooltip: 'Open PDF',
-                      icon: const Icon(Icons.picture_as_pdf_outlined),
-                      onPressed: missing ? null : () => openWithSystem(r.invoicePath),
-                    ),
-                    if (!r.isCreditNote)
-                      IconButton(
-                        tooltip: 'Open Excel timesheet',
-                        icon: const Icon(Icons.table_chart_outlined),
-                        onPressed: missing ? null : () => openWithSystem(r.timesheetPath),
+                return PageBody(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                        child: Row(children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer.withValues(alpha: r.isDraft ? 0.4 : 0.8),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                                r.isDraft
+                                    ? Icons.edit_note
+                                    : r.isCreditNote
+                                        ? Icons.undo
+                                        : Icons.receipt_long_outlined,
+                                color: scheme.onPrimaryContainer),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Row(children: [
+                                Text(r.number,
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w700)),
+                                const SizedBox(width: 10),
+                                _chip(r, missing),
+                              ]),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${c.clientNameOf(r)}  ·  ${Period(r.year, r.month).label}'
+                                '${r.isCreditNote ? '' : '  ·  due ${formatDate(r.dueDate)}'}',
+                                style: theme.textTheme.bodyMedium,
+                              ),
+                              Text(missing ? 'Files missing' : _status(r),
+                                  style: theme.textTheme.bodySmall
+                                      ?.copyWith(color: scheme.onSurfaceVariant)),
+                            ]),
+                          ),
+                          Text(amount,
+                              style: theme.textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700)),
+                          const SizedBox(width: 12),
+                          IconButton(
+                            tooltip: 'Open PDF',
+                            icon: const Icon(Icons.picture_as_pdf_outlined),
+                            onPressed: missing ? null : () => openWithSystem(r.invoicePath),
+                          ),
+                          if (!r.isCreditNote)
+                            IconButton(
+                              tooltip: 'Open Excel timesheet',
+                              icon: const Icon(Icons.table_chart_outlined),
+                              onPressed: missing ? null : () => openWithSystem(r.timesheetPath),
+                            ),
+                          IconButton(
+                            tooltip: 'Open folder',
+                            icon: const Icon(Icons.folder_open_outlined),
+                            onPressed: () => openWithSystem(p.dirname(r.invoicePath)),
+                          ),
+                          if (r.isDraft)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              child: FilledButton.icon(
+                                onPressed: () => issueInvoice(context, c, r),
+                                icon: const Icon(Icons.lock_outline),
+                                label: const Text('Issue'),
+                              ),
+                            )
+                          else
+                            IconButton(
+                              tooltip: 'Upload to Proton Drive',
+                              icon: const Icon(Icons.cloud_upload_outlined),
+                              onPressed: missing ? null : () => runUpload(context, c, r),
+                            ),
+                          PopupMenuButton<String>(
+                            tooltip: 'More',
+                            onSelected: (v) => switch (v) {
+                              'discard' => discardDraft(context, c, r),
+                              'credit' => makeCreditNote(context, c, r),
+                              'check' => checkAndRestoreFiles(context, c, r),
+                              _ => null,
+                            },
+                            itemBuilder: (_) => [
+                              if (r.isDraft)
+                                const PopupMenuItem(value: 'discard', child: Text('Discard draft')),
+                              if (r.isIssued && !r.isCreditNote && r.creditedBy.isEmpty)
+                                const PopupMenuItem(
+                                    value: 'credit', child: Text('Make a credit note…')),
+                              if (r.isIssued)
+                                const PopupMenuItem(
+                                    value: 'check', child: Text('Check and restore files')),
+                            ],
+                          ),
+                        ]),
                       ),
-                    IconButton(
-                      tooltip: 'Open folder',
-                      icon: const Icon(Icons.folder_open),
-                      onPressed: () => openWithSystem(p.dirname(r.invoicePath)),
                     ),
-                    if (r.isDraft)
-                      FilledButton.icon(
-                        onPressed: () => issueInvoice(context, c, r),
-                        icon: const Icon(Icons.lock_outline),
-                        label: const Text('Issue'),
-                      )
-                    else
-                      IconButton(
-                        tooltip: 'Upload to Proton Drive',
-                        icon: const Icon(Icons.cloud_upload_outlined),
-                        onPressed: missing ? null : () => runUpload(context, c, r),
-                      ),
-                    PopupMenuButton<String>(
-                      tooltip: 'More',
-                      onSelected: (v) => switch (v) {
-                        'discard' => discardDraft(context, c, r),
-                        'credit' => makeCreditNote(context, c, r),
-                        'check' => checkAndRestoreFiles(context, c, r),
-                        _ => null,
-                      },
-                      itemBuilder: (_) => [
-                        if (r.isDraft)
-                          const PopupMenuItem(value: 'discard', child: Text('Discard draft')),
-                        if (r.isIssued && !r.isCreditNote && r.creditedBy.isEmpty)
-                          const PopupMenuItem(
-                              value: 'credit', child: Text('Make a credit note…')),
-                        if (r.isIssued)
-                          const PopupMenuItem(
-                              value: 'check', child: Text('Check and restore files')),
-                      ],
-                    ),
-                  ]),
+                  ),
                 );
               },
             ),

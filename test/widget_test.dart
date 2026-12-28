@@ -266,8 +266,8 @@ void main() {
     await tester.tap(find.text('Settings').last);
     await tester.pumpAndSettle();
     final addPerson = find.text('Add person');
-    await tester.drag(find.ancestor(of: addPerson, matching: find.byType(Scrollable)).first,
-        const Offset(0, -900));
+    await tester.scrollUntilVisible(addPerson, 200,
+        scrollable: find.ancestor(of: addPerson, matching: find.byType(Scrollable)).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add person'));
     await tester.pumpAndSettle();

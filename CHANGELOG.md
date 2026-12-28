@@ -5,6 +5,20 @@ All notable changes to Monthtally. Versions follow `version:` in
 
 ## 1.3.0 (unreleased)
 
+### A more modern look
+- New theme: the bundled Ubuntu font for the whole app, a calm indigo, flat
+  cards with rounded corners, filled rounded fields and pill-shaped buttons,
+  in light and dark (follows the system).
+- Navigation with the app's mark and filled icons for the page you're on.
+- Timesheet: the client and month side by side, the month's invoice state as
+  a coloured label, tiles for hours, amount, days worked and rate, and hours
+  grouped by day in cards with each day's total.
+- Invoices: one card per invoice with a status label (Draft, Issued,
+  Uploaded, Cancelled, Credit note) and the amount on the right.
+- Clients, Settings and Analytics in cards; friendlier empty pages; dialogs
+  with more room between fields.
+- The invoice PDF, the Excel timesheet and the data file are unchanged.
+
 ### Analytics
 - New **Analytics** page, worked out on your computer from your own data
   file (no tracking, nothing sent anywhere): hours, days worked, hours per

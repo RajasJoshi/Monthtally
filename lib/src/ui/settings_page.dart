@@ -166,7 +166,7 @@ class _SettingsPageState extends State<SettingsPage> {
     Widget field(String key, String label,
             {String? help, int lines = 1, String? Function(String?)? validator}) =>
         Padding(
-          padding: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.only(bottom: 12),
           child: TextFormField(
             controller: t[key],
             minLines: lines,
@@ -189,7 +189,7 @@ class _SettingsPageState extends State<SettingsPage> {
             Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 720),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: carded([
                   const SectionTitle('Your details (printed on every invoice)'),
                   field('name', 'Your name or business name'),
                   field('address', 'Address', lines: 3),
@@ -334,7 +334,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 24),
                   Text('Data file: ${c.store.location}',
                       style: Theme.of(context).textTheme.bodySmall),
-                ]),
+                ])),
               ),
             ),
           ],

@@ -48,8 +48,12 @@ class SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 20, bottom: 8),
-        child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+        padding: const EdgeInsets.only(top: 24, bottom: 10),
+        child: Text(text,
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.1)),
       );
 }
 
@@ -223,4 +227,167 @@ class _AddValueDialogState extends State<_AddValueDialog> {
           FilledButton(onPressed: _done, child: const Text('Add')),
         ],
       );
+}
+
+/// The content column of a page: centred, at most [maxWidth] wide, with
+/// the page's usual side padding.
+class PageBody extends StatelessWidget {
+  const PageBody({super.key, required this.child, this.maxWidth = 1240});
+  final Widget child;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 28), child: child),
+        ),
+      );
+}
+
+/// A small figure with a label above it, e.g. "Hours" / "110.5".
+class StatTile extends StatelessWidget {
+  const StatTile(this.label, this.value, {super.key, this.icon, this.minWidth = 170});
+  final String label;
+  final String value;
+  final IconData? icon;
+  final double minWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Card(
+      child: Container(
+        constraints: BoxConstraints(minWidth: minWidth),
+        padding: const EdgeInsets.fromLTRB(16, 14, 20, 14),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (icon != null) ...[
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 20, color: scheme.onPrimaryContainer),
+            ),
+            const SizedBox(width: 12),
+          ],
+          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(label, style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant)),
+            const SizedBox(height: 2),
+            Text(value,
+                style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+enum StatusTone { neutral, info, success, warning, muted }
+
+/// A coloured pill for a state such as Draft, Issued or Uploaded.
+class StatusChip extends StatelessWidget {
+  const StatusChip(this.label, {super.key, this.tone = StatusTone.neutral, this.icon});
+  final String label;
+  final StatusTone tone;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final (bg, fg) = switch (tone) {
+      StatusTone.info => (scheme.primaryContainer, scheme.onPrimaryContainer),
+      StatusTone.success => dark
+          ? (const Color(0xFF1E3A2B), const Color(0xFF9FE0B5))
+          : (const Color(0xFFDDF3E4), const Color(0xFF1B5E37)),
+      StatusTone.warning => dark
+          ? (const Color(0xFF45340F), const Color(0xFFF5D38A))
+          : (const Color(0xFFFFF0CC), const Color(0xFF7A5300)),
+      StatusTone.muted => (scheme.surfaceContainerHighest, scheme.onSurfaceVariant),
+      StatusTone.neutral => (scheme.secondaryContainer, scheme.onSecondaryContainer),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 4)],
+        Text(label,
+            style: Theme.of(context)
+                .textTheme
+                .labelMedium
+                ?.copyWith(color: fg, fontWeight: FontWeight.w700)),
+      ]),
+    );
+  }
+}
+
+/// A friendly empty page: an icon in a soft circle, a line of text and an
+/// optional button.
+class EmptyState extends StatelessWidget {
+  const EmptyState({super.key, required this.icon, required this.message, this.action});
+  final IconData icon;
+  final String message;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primaryContainer.withValues(alpha: 0.6),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 36, color: theme.colorScheme.onPrimaryContainer),
+          ),
+          const SizedBox(height: 16),
+          Text(message,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          if (action != null) ...[const SizedBox(height: 16), action!],
+        ]),
+      ),
+    );
+  }
+}
+
+/// Puts each [SectionTitle] and the widgets after it, up to the next one,
+/// in a card of its own. Widgets before the first title stay as they are.
+List<Widget> carded(List<Widget> children) {
+  final out = <Widget>[];
+  List<Widget>? section;
+  void close() {
+    if (section == null) return;
+    out.add(Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: section!),
+        ),
+      ),
+    ));
+    section = null;
+  }
+
+  for (final w in children) {
+    if (w is SectionTitle) {
+      close();
+      section = [w];
+    } else if (section != null) {
+      section!.add(w);
+    } else {
+      out.add(w);
+    }
+  }
+  close();
+  return out;
 }
