@@ -78,10 +78,37 @@ class UploadResult {
 }
 
 class UploadException implements Exception {
-  UploadException(this.message, {this.state = DriveState.error});
+  UploadException(this.message, {this.state = DriveState.error, this.permanent = false});
   final String message;
   final DriveState state;
 
+  /// True when trying again can't help (a setting is wrong), so the app
+  /// doesn't retry by itself.
+  final bool permanent;
+
+  /// Worth trying again by itself: a network hiccup, a timeout or a Proton
+  /// server error, not a sign-in, tool or setting problem.
+  bool get temporary =>
+      state == DriveState.error && !permanent && !isPermanentUploadError(message);
+
   @override
   String toString() => message;
+}
+
+/// Errors that another try won't fix: no space left, no permission, a file
+/// or name Proton refuses. Everything else (timeouts, network, server
+/// errors) is tried again.
+bool isPermanentUploadError(String message) {
+  final m = message.toLowerCase();
+  return const [
+    'quota',
+    'storage full',
+    'not enough space',
+    'insufficient storage',
+    'permission',
+    'forbidden',
+    'not allowed',
+    'too large',
+    'invalid name',
+  ].any(m.contains);
 }

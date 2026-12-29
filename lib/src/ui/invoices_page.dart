@@ -26,6 +26,9 @@ class InvoicesPage extends StatelessWidget {
   }
 
   Widget _chip(InvoiceRecord r, bool missing) {
+    if (r.uploadedAt == null && controller.uploadErrors.containsKey(r.number)) {
+      return const StatusChip('Upload failed', tone: StatusTone.warning, icon: Icons.cloud_off_outlined);
+    }
     if (missing) return const StatusChip('Files missing', tone: StatusTone.muted, icon: Icons.error_outline);
     if (r.isDraft) return const StatusChip('Draft', tone: StatusTone.warning, icon: Icons.edit_note);
     if (r.isCreditNote) return const StatusChip('Credit note', tone: StatusTone.neutral, icon: Icons.undo);
@@ -99,6 +102,10 @@ class InvoicesPage extends StatelessWidget {
                               Text(missing ? 'Files missing' : _status(r),
                                   style: theme.textTheme.bodySmall
                                       ?.copyWith(color: scheme.onSurfaceVariant)),
+                              if (c.uploadErrors[r.number] case final why?)
+                                Text('Upload failed: $why',
+                                    style: theme.textTheme.bodySmall
+                                        ?.copyWith(color: scheme.error)),
                             ]),
                           ),
                           Text(amount,
@@ -132,8 +139,12 @@ class InvoicesPage extends StatelessWidget {
                             )
                           else
                             IconButton(
-                              tooltip: 'Upload to Proton Drive',
-                              icon: const Icon(Icons.cloud_upload_outlined),
+                              tooltip: c.uploadErrors.containsKey(r.number)
+                                  ? 'Retry upload'
+                                  : 'Upload to Proton Drive',
+                              icon: Icon(c.uploadErrors.containsKey(r.number)
+                                  ? Icons.refresh
+                                  : Icons.cloud_upload_outlined),
                               onPressed: missing ? null : () => runUpload(context, c, r),
                             ),
                           PopupMenuButton<String>(

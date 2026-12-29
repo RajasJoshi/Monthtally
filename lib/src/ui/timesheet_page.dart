@@ -302,6 +302,12 @@ class _TimesheetPageState extends State<TimesheetPage> {
                       Text(_invoiceLine(cl, invoice),
                           style: theme.textTheme.bodySmall
                               ?.copyWith(color: scheme.onSurfaceVariant)),
+                      if (invoice != null && c.uploadErrors[invoice.number] != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text('Upload failed: ${c.uploadErrors[invoice.number]}',
+                              style: TextStyle(color: scheme.error)),
+                        ),
                       if (changed != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
@@ -325,8 +331,12 @@ class _TimesheetPageState extends State<TimesheetPage> {
                   if (invoice != null && invoice.isIssued)
                     FilledButton.icon(
                       onPressed: busy ? null : () => runUpload(context, c, invoice),
-                      icon: const Icon(Icons.cloud_upload_outlined),
-                      label: const Text('Upload to Proton Drive'),
+                      icon: Icon(c.uploadErrors.containsKey(invoice.number)
+                          ? Icons.refresh
+                          : Icons.cloud_upload_outlined),
+                      label: Text(c.uploadErrors.containsKey(invoice.number)
+                          ? 'Retry upload'
+                          : 'Upload to Proton Drive'),
                     )
                   else ...[
                     OutlinedButton.icon(

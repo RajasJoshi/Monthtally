@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 
+import 'backups.dart';
 import 'billing.dart';
 import 'export/invoice_pdf.dart';
 import 'export/timesheet_xlsx.dart';
@@ -28,10 +29,35 @@ class AppController extends ChangeNotifier {
     required this.defaultOutputDir,
     required this.fontLoader,
     this.uploaderFactory = protonCliUploaderFor,
+    this.backups,
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now;
 
   final DataStore store;
+
+  /// Local backups of the data file; null where there is no data file
+  /// (tests with a memory store).
+  final Backups? backups;
+
+  /// The backup made at this start, if the data had changed since the last
+  /// one, and why a backup couldn't be made, if it failed.
+  File? lastBackup;
+  String? backupError;
+
+  /// Waits between automatic upload retries: three more tries after 3, 10
+  /// and 30 seconds. Only temporary errors are tried again.
+  List<Duration> uploadRetryDelays = const [
+    Duration(seconds: 3),
+    Duration(seconds: 10),
+    Duration(seconds: 30),
+  ];
+
+  /// How the app waits between retries (tests make it instant).
+  Future<void> Function(Duration) wait = Future<void>.delayed;
+
+  /// Why the last upload of an invoice failed (by number), for this run of
+  /// the app. Cleared when it uploads. Shown next to a Retry upload button.
+  final uploadErrors = <String, String>{};
 
   /// Used when Settings has no output folder.
   final String defaultOutputDir;
@@ -44,6 +70,10 @@ class AppController extends ChangeNotifier {
   /// One-off message for the start-up banner, e.g. that data was moved.
   String? startupNotice;
   bool loaded = false;
+
+  /// Goes up each time the data is loaded, so pages that copy values into
+  /// their fields (Settings) start fresh after a backup is restored.
+  int generation = 0;
   String? loadError;
 
   Settings get settings => data.settings;
@@ -79,7 +109,15 @@ class AppController extends ChangeNotifier {
     });
   }
 
-  Future<void> load() async {
+  Future<void> load({bool backUp = true}) async {
+    if (backUp && backups != null) {
+      try {
+        lastBackup = await backups!.backUp();
+        backupError = null;
+      } catch (e) {
+        backupError = '$e';
+      }
+    }
     try {
       data = await store.load();
       loadError = null;
@@ -91,6 +129,7 @@ class AppController extends ChangeNotifier {
       await _moveToCurrentFormat();
     }
     loaded = true;
+    generation++;
     notifyListeners();
   }
 
@@ -120,6 +159,25 @@ class AppController extends ChangeNotifier {
     }
     await store.save(data);
     notifyListeners();
+  }
+
+  // ---- Backups ----
+
+  /// Makes a backup now (Settings > Backups). Null when nothing changed
+  /// since the newest backup.
+  Future<File?> backUpNow() async {
+    final b = backups;
+    if (b == null) return null;
+    final made = await b.backUp();
+    notifyListeners();
+    return made;
+  }
+
+  /// Puts a backup back as the data file and loads it. The data as it was
+  /// is backed up first, so this can be undone the same way.
+  Future<void> restoreBackup(BackupInfo backup) async {
+    await backups!.restore(backup);
+    await load(backUp: false);
   }
 
   // ---- Clients ----
@@ -703,7 +761,12 @@ class AppController extends ChangeNotifier {
 
   /// Sends an issued invoice's two files (a credit note's PDF) to the
   /// configured Proton Drive folder, after checking they are as issued.
-  Future<UploadResult> upload(InvoiceRecord record) async {
+  /// Uploads an issued invoice's files as they are (nothing is made again).
+  /// Temporary errors are tried again by themselves, after the waits in
+  /// [uploadRetryDelays]; after a partial failure only the files that failed
+  /// are sent again. [onStatus] hears about each retry.
+  Future<UploadResult> upload(InvoiceRecord record,
+      {void Function(String message)? onStatus}) async {
     if (!record.isIssued) {
       throw UploadException('${record.number} is a draft. Issue it before uploading.');
     }
@@ -727,13 +790,51 @@ class AppController extends ChangeNotifier {
     final tool = await checkUploadTool();
     if (!tool.canUpload) throw UploadException(tool.message, state: tool.state);
     final up = uploader;
-    await up.ensureFolder(remote);
-    final result = await up.upload(files, remote);
+    var pending = files;
+    var uploaded = 0, skipped = 0, bytes = 0;
+    late UploadResult result;
+    for (var attempt = 0;; attempt++) {
+      String why;
+      try {
+        await up.ensureFolder(remote);
+        final r = await up.upload(pending, remote);
+        uploaded += r.uploaded;
+        skipped += r.skipped;
+        bytes += r.bytes;
+        result = UploadResult(
+            uploaded: uploaded, skipped: skipped, failures: r.failures, bytes: bytes);
+        if (r.ok) break;
+        why = r.failures.map((f) => f.error).join('; ');
+        final temporary = r.failures.every((f) => !isPermanentUploadError(f.error));
+        if (!temporary || attempt >= uploadRetryDelays.length) break;
+        // Send again only what failed, when the summary names each file.
+        final failed = r.failures.map((f) => f.name).toSet();
+        final again = pending.where((f) => failed.contains(p.basename(f))).toList();
+        if (again.length == r.failures.length) pending = again;
+      } on UploadException catch (e) {
+        if (!e.temporary || attempt >= uploadRetryDelays.length) {
+          uploadErrors[record.number] = e.message;
+          notifyListeners();
+          rethrow;
+        }
+        why = e.message;
+      }
+      final delay = uploadRetryDelays[attempt];
+      onStatus?.call('Upload failed ($why). Trying again in ${delay.inSeconds} s, '
+          'try ${attempt + 2} of ${uploadRetryDelays.length + 1}…');
+      await wait(delay);
+    }
     if (result.ok) {
+      uploadErrors.remove(record.number);
       record
         ..uploadedAt = clock()
         ..uploadedTo = remote;
       await _save();
+    } else {
+      uploadErrors[record.number] = result.failures
+          .map((f) => f.name.isEmpty ? f.error : '${f.name}: ${f.error}')
+          .join('; ');
+      notifyListeners();
     }
     return result;
   }

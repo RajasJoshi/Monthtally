@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthtally/src/app_controller.dart';
+import 'package:monthtally/src/backups.dart';
 import 'package:monthtally/src/billing.dart';
 import 'package:monthtally/src/locking.dart';
 import 'package:monthtally/src/models.dart';
@@ -359,5 +362,54 @@ void main() {
     await pick(tester, 'Period', 'Last month'); // October: the clock says 20 Nov
     expect(find.text('No hours in this period yet.'), findsOneWidget);
     expect(c.data.entries, hasLength(4), reason: 'analytics only reads');
+  });
+
+  testWidgets('Settings lists the backups, newest first', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('mt_bk_ui');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final folder = Directory('${dir.path}/backups')..createSync();
+    for (final t in ['2026-11-30_091544', '2026-12-02_201833']) {
+      File('${folder.path}/monthtally_data_$t.json').writeAsStringSync('{}');
+    }
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final c = AppController(
+      store: MemoryStore(AppData()),
+      backups: Backups(File('${dir.path}/monthtally_data.json')),
+      defaultOutputDir: '/tmp/invoices-test',
+      fontLoader: testFonts,
+      clock: () => DateTime(2026, 11, 20),
+      uploaderFactory: (_) => ToolOnlyUploader(const DriveStatus(DriveState.ready)),
+    );
+    await tester.pumpWidget(MonthtallyApp(controller: c));
+    await tester.runAsync(() => c.load());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    final newest = find.text('Wed 2 Dec 2026, 20:18');
+    await tester.scrollUntilVisible(newest, 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('Mon 30 Nov 2026, 09:15'), findsOneWidget);
+    expect(find.text('Restore'), findsNWidgets(2));
+    expect(tester.getTopLeft(newest).dy,
+        lessThan(tester.getTopLeft(find.text('Mon 30 Nov 2026, 09:15')).dy));
+  });
+
+  testWidgets('an invoice whose upload failed offers Retry upload', (tester) async {
+    final client = sampleClient();
+    final r = InvoiceRecord(
+      number: 'INV-000040', clientId: client.id, year: 2026, month: 10,
+      issueDate: DateTime(2026, 10, 31), dueDate: DateTime(2026, 11, 15),
+      currency: 'INR', total: 5040, timesheetPath: '', invoicePath: '',
+      status: InvoiceStatus.issued,
+    );
+    final c = await pump(tester, AppData(clients: [client], invoices: [r]));
+    c.uploadErrors['INV-000040'] = 'Network is unreachable';
+    await tester.tap(find.text('Invoices').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Upload failed'), findsOneWidget);
+    expect(find.text('Upload failed: Network is unreachable'), findsOneWidget);
+    expect(find.byTooltip('Retry upload'), findsOneWidget);
   });
 }
