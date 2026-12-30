@@ -3,6 +3,30 @@
 All notable changes to Monthtally. Versions follow `version:` in
 `pubspec.yaml`; a `v<version>` tag builds a draft release.
 
+## 1.4.0 (unreleased)
+
+### Backups
+- Each time Monthtally starts, it keeps a dated copy of the data file in a
+  `backups` folder next to it, when the data changed. The newest 30 are kept.
+  Nothing leaves your computer.
+- **Settings > Backups** lists them, with **Back up now**, **Open folder**
+  and **Restore**. A restore backs up your current data first, so it can be
+  undone; a copy that can't be read or is from a newer version isn't
+  restored.
+
+### Upload retry
+- Temporary upload errors (network, timeout, Proton server) are tried again
+  by themselves after 3, 10 and 30 seconds; after a partial failure only the
+  file that failed is sent again. The upload dialog says when it's retrying.
+- If it still fails, **Retry upload** on the Timesheet and Invoices pages
+  sends the same files again, without making them again. Sign-in, tool,
+  folder and full-Drive problems aren't retried.
+
+### Docs
+- README rewritten around every feature, with new screenshots (made-up
+  data). New SECURITY.md and CONTRIBUTING.md; issue and PR templates ask
+  for made-up data only.
+
 ## 1.3.0 (2026-12-28)
 
 ### A more modern look

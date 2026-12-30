@@ -184,8 +184,10 @@ class ProtonDriveCliUploader implements DriveUploader {
   Future<void> ensureFolder(String remoteFolder) async {
     final parts = splitRemote(remoteFolder);
     if (parts.isEmpty || parts.first != 'my-files') {
-      throw UploadException('The Proton Drive folder must start with /my-files, '
-          'for example /my-files/Invoices.');
+      throw UploadException(
+          'The Proton Drive folder must start with /my-files, '
+          'for example /my-files/Invoices.',
+          permanent: true);
     }
     for (var i = 1; i < parts.length; i++) {
       final parent = '/${parts.sublist(0, i).join('/')}';

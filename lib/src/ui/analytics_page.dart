@@ -61,6 +61,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 16,
                   runSpacing: 8,

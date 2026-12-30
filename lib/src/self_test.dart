@@ -5,6 +5,7 @@ import 'package:excel/excel.dart';
 import 'package:path/path.dart' as p;
 
 import 'app_controller.dart';
+import 'backups.dart';
 import 'billing.dart';
 import 'export/invoice_pdf.dart';
 import 'locking.dart';
@@ -44,6 +45,7 @@ AppController selfTestController(
   required Future<InvoiceFonts> Function() fontLoader,
 }) => AppController(
   store: JsonFileStore(File(p.join(out.path, 'data', 'monthtally_data.json'))),
+  backups: Backups(File(p.join(out.path, 'data', 'monthtally_data.json'))),
   defaultOutputDir: p.join(out.path, 'Invoices'),
   fontLoader: fontLoader,
   uploaderFactory: (_) => OfflineUploader(),
@@ -130,6 +132,12 @@ Future<List<String>> runSelfChecks(AppController c, Directory out) async {
   final files = await c.checkFiles(r);
   check(files.pdf == FileCheck.ok && files.timesheet == FileCheck.ok,
       'issued files match their stored SHA-256');
+
+  final backup = await c.backUpNow();
+  check(backup != null && backup.existsSync(), 'backup of the data file made');
+  final listed = await c.backups!.list();
+  await c.restoreBackup(listed.first);
+  check(c.data.invoices.any((x) => x.number == r.number), 'backup restores');
 
   final saved = await JsonFileStore(File(c.store.location)).load();
   check(saved.clients.any((x) => x.id == client.id), 'client saved to the data file');

@@ -6,11 +6,14 @@ import '../models.dart';
 import '../upload/uploader.dart';
 import 'common.dart';
 
-/// Uploads one invoice's two files, with a progress dialog. Offers sign-in
-/// when the CLI says it isn't signed in.
+/// Uploads one invoice's files, with a progress dialog that shows any
+/// automatic retries. Offers sign-in when the CLI says it isn't signed in,
+/// and Retry when the upload still fails. Retrying sends the same files
+/// again; nothing is made again.
 Future<void> runUpload(
     BuildContext context, AppController controller, InvoiceRecord record) async {
   final service = controller.uploader.serviceName;
+  final status = ValueNotifier<String>('Uploading ${record.number} to $service…');
   showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -18,7 +21,12 @@ Future<void> runUpload(
       content: Row(children: [
         const SizedBox(width: 24, height: 24, child: CircularProgressIndicator()),
         const SizedBox(width: 20),
-        Expanded(child: Text('Uploading ${record.number} to $service…')),
+        Expanded(
+          child: ValueListenableBuilder<String>(
+            valueListenable: status,
+            builder: (_, text, _) => Text(text),
+          ),
+        ),
       ]),
     ),
   );
@@ -26,8 +34,9 @@ Future<void> runUpload(
     if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
   }
 
+  String? failed;
   try {
-    final result = await controller.upload(record);
+    final result = await controller.upload(record, onStatus: (m) => status.value = m);
     closeProgress();
     if (!context.mounted) return;
     if (result.ok) {
@@ -35,12 +44,11 @@ Future<void> runUpload(
           ? ' ${result.skipped} file(s) were already there unchanged.'
           : '';
       showMessage(context, 'Uploaded to ${record.uploadedTo}.$skipped');
-    } else {
-      final why = result.failures
-          .map((f) => f.name.isEmpty ? f.error : '${f.name}: ${f.error}')
-          .join('\n');
-      showMessage(context, 'Upload failed.\n$why', error: true);
+      return;
     }
+    failed = result.failures
+        .map((f) => f.name.isEmpty ? f.error : '${f.name}: ${f.error}')
+        .join('\n');
   } on UploadException catch (e) {
     closeProgress();
     if (!context.mounted) return;
@@ -49,13 +57,41 @@ Future<void> runUpload(
       if (signedIn && context.mounted) {
         await runUpload(context, controller, record);
       }
-    } else {
-      showMessage(context, e.message, error: true);
+      return;
     }
+    failed = e.message;
   } catch (e) {
     closeProgress();
-    if (context.mounted) showMessage(context, 'Upload failed: $e', error: true);
+    failed = '$e';
+  } finally {
+    status.dispose();
   }
+  if (!context.mounted) return;
+  final again = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.cloud_off_outlined),
+      title: Text('${record.number} didn\'t upload'),
+      content: SizedBox(
+        width: 460,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(failed!),
+          const SizedBox(height: 12),
+          const Text('Your files are kept as they are. Retry sends the same files again; '
+              'nothing is made again.'),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Later')),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(ctx, true),
+          icon: const Icon(Icons.refresh),
+          label: const Text('Retry upload'),
+        ),
+      ],
+    ),
+  );
+  if (again == true && context.mounted) await runUpload(context, controller, record);
 }
 
 /// Returns true once sign-in finished.

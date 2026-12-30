@@ -11,3 +11,4 @@ After:
 - [ ] Invoice layout unchanged, or the change is intended (PDF and Excel checked by eye)
 - [ ] Data file still opens; a format change bumps `formatVersion` and reads old files
 - [ ] CHANGELOG.md updated
+- [ ] Screenshots, if any, use made-up data only

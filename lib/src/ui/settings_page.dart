@@ -7,6 +7,7 @@ import '../app_controller.dart';
 import '../billing.dart';
 import '../models.dart';
 import '../upload/uploader.dart';
+import 'backups_section.dart';
 import 'common.dart';
 import 'people_section.dart';
 import 'upload_flow.dart';
@@ -285,6 +286,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(width: 8),
                     TextButton(onPressed: _pickOutputDir, child: const Text('Choose…')),
                   ]),
+                  const SectionTitle('Backups'),
+                  BackupsSection(controller: c),
                   const SectionTitle('Proton Drive'),
                   field('protonFolder', 'Proton Drive folder',
                       help: 'Starts with /my-files. Missing folders are created on upload.'),

@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'src/app_controller.dart';
+import 'src/backups.dart';
 import 'src/export/invoice_pdf.dart';
 import 'src/migrate.dart';
 import 'src/self_test.dart';
@@ -41,8 +42,10 @@ Future<void> main() async {
 }
 
 void _run(Directory support, Directory docs, String? movedFrom) {
+  final dataFile = File(p.join(support.path, dataFileName));
   final controller = AppController(
-    store: JsonFileStore(File(p.join(support.path, dataFileName))),
+    store: JsonFileStore(dataFile),
+    backups: Backups(dataFile),
     defaultOutputDir: p.join(docs.path, 'Invoices'),
     fontLoader: loadBundledFonts,
   )..startupNotice = movedFrom == null

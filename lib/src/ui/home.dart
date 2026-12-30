@@ -131,7 +131,7 @@ class _HomePageState extends State<HomePage> {
                 Expanded(
                   child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 180),
-                    child: KeyedSubtree(key: ValueKey(index), child: pages[index]),
+                    child: KeyedSubtree(key: ValueKey('$index/${c.generation}'), child: pages[index]),
                   ),
                 ),
               ]),

@@ -4,25 +4,43 @@ Log your hours through the month; at the end of it, Monthtally makes the
 Excel timesheet and the PDF invoice from the same hours and files both in
 Proton Drive. A desktop app for Linux, macOS and Windows.
 
-![Timesheet for November 2026](docs/screenshots/timesheet.png)
+![The Timesheet page for November 2026](docs/screenshots/timesheet.png)
 
+## What it does
+
+- **Timesheet:** log hours per client and month, by project, activity and
+  person, with dropdowns for what you used before. Hours are grouped by day,
+  with the month's hours, amount and rate on top.
 - **Excel timesheet** (`Timesheet_November_2026.xlsx`): one sheet with
-  Project, Date, User, Activity, Comment and Hours, one row per entry, and
-  the total hours under Hours.
+  Project, Date, User, Activity, Comment and Hours, one row per entry, the
+  total under Hours, every cell centred.
 - **PDF invoice** (`INV-000040.pdf`): TAX INVOICE, your address, Invoice
   Date, Terms (Net 15) and Due Date, Bill To, the subject "Software
-  Development work done for November 2026", one line of all hours × rate,
-  Sub Total, Total, Balance Due and the signature block.
-- **Proton Drive**: uploads both with Proton's official `proton-drive`
-  command-line tool. The Proton copy is your archive.
+  Development work done for November 2026", one line for all hours, Sub
+  Total, Total, Balance Due and your signature.
+- **Invoice locking:** drafts until you issue them; issued invoices are
+  locked, kept with a SHA-256 of their files, and corrected only by a credit
+  note.
+- **People:** enter other people's hours, each at their own rate per client,
+  on the same one-line invoice.
+- **Analytics:** where your hours went, by type of task, project, client,
+  person and month, from your own data only.
+- **Proton Drive:** uploads both files with Proton's official
+  `proton-drive` command-line tool, retries by itself when the network
+  hiccups, and offers **Retry upload** when it still fails.
+- **Backups:** a dated copy of your data file each time the app starts, the
+  newest 30 kept, on your computer only, with Restore in Settings.
 
 Everything stays on your computer: one data file, no server, no account
-other than your Proton one.
+other than your Proton one, no tracking.
 
 | | |
 |---|---|
-| ![Adding hours](docs/screenshots/add-hours.png) | ![Making the invoice](docs/screenshots/make-invoice.png) |
-| ![Invoices](docs/screenshots/invoices.png) | ![A client and its projects](docs/screenshots/client.png) |
+| ![Adding hours](docs/screenshots/add-hours.png) | ![Project, Activity and Who are dropdowns](docs/screenshots/dropdowns.png) |
+| ![Making the draft invoice](docs/screenshots/make-invoice.png) | ![Invoices: drafts, issued, uploaded, a credit note and a failed upload](docs/screenshots/invoices.png) |
+| ![Retry upload after a failed upload](docs/screenshots/upload-retry.png) | ![Analytics](docs/screenshots/analytics.png) |
+| ![A client and its projects](docs/screenshots/client.png) | ![Settings: People, each with a rate per client](docs/screenshots/people.png) |
+| ![Settings: Backups, with Restore](docs/screenshots/backups.png) | ![Dark mode](docs/screenshots/timesheet-dark.png) |
 | ![The PDF invoice](docs/screenshots/invoice-pdf.png) | ![The Excel timesheet](docs/screenshots/timesheet-xlsx.png) |
 
 The screenshots use made-up sample data.
@@ -36,11 +54,13 @@ The screenshots use made-up sample data.
 - [Analytics](#analytics)
 - [Invoice locking](#invoice-locking)
 - [Keeping records](#keeping-records)
+- [Backups](#backups)
 - [Where your data is](#where-your-data-is)
 - [Proton Drive CLI](#proton-drive-cli)
 - [Tests](#tests)
 - [CI and releases](#ci-and-releases)
 - [Code layout](#code-layout)
+- [Security and contributing](#security-and-contributing)
 
 ## Install
 
@@ -133,7 +153,13 @@ the folder you choose.
    without DRAFT.
 4. **Upload to Proton Drive**. Both files go to
    `/my-files/Invoices/<client>/<yyyy-MM>`, and missing folders are created.
-   Only issued invoices are uploaded.
+   Only issued invoices are uploaded. A temporary error (network, timeout,
+   Proton server) is tried again by itself after 3, 10 and 30 seconds, and
+   after a partial failure only the file that failed is sent again. If it
+   still fails, **Retry upload** (on the Timesheet and Invoices pages) sends
+   the same files again; nothing is made again. Sign-in problems, a missing
+   or old `proton-drive`, a full Drive or a wrong folder aren't retried,
+   because another try can't fix them.
 
 ## Analytics
 
@@ -238,6 +264,23 @@ keep them in Proton Drive for as long as the tax rules require (your CA can
 say how many years). Proton keeps earlier versions of a file when you upload
 a corrected one.
 
+## Backups
+
+Each time Monthtally starts, it copies the data file into a `backups`
+folder next to it, as `monthtally_data_<yyyy-MM-dd>_<HHmmss>.json`, unless
+nothing changed since the newest copy. The newest 30 copies are kept and
+older ones removed. Backups stay on your computer; nothing is uploaded.
+
+**Settings > Backups** shows the folder and the newest copies, with **Back
+up now**, **Open folder** and **Restore**. Restoring puts that copy back as
+your data file and loads it; your data as it was is backed up first, so a
+restore can be undone the same way. A copy that can't be read, or that a
+newer version of Monthtally wrote, isn't restored.
+
+The backups protect against a mistake or a damaged data file, not against
+losing the computer: your invoices and timesheets are in Proton Drive, and
+you can copy the `backups` folder anywhere you like.
+
 ## Where your data is
 
 One JSON file, `monthtally_data.json`, in the app's support folder. Settings
@@ -249,7 +292,9 @@ shows the exact path:
 
 Each save writes a temporary file and renames it, and the previous version is
 kept as `monthtally_data.json.bak`. If the file can't be read, the app says
-so and won't save over it.
+so and won't save over it; restore a backup from Settings > Backups instead.
+Dated backups are in the `backups` folder next to the data file (see
+Backups).
 
 **Moving from the old name.** Before it was called Monthtally, the app kept
 `invoice_app_data.json` in a folder named after `invoice_app` (`invoiceApp` on
@@ -308,12 +353,16 @@ flutter analyze
 flutter test
 ```
 
-144 tests cover the money and date rules, invoice numbering, the data file,
-the Excel layout (read back cell by cell), the PDF (text checked with
-`pdftotext` when it's installed), keeping records, the controller, the main
-screens, the CLI's arguments and output (including older releases' output),
-the Proton uploader against a fake `proton-drive` (so no account is needed),
-the move from the app's old data folder, the build self-test, the SBOM, the package names, the invoice layout against INV-000039 and invoice locking (drafts, issuing, credit notes, numbers, file checks, moving old data).
+The tests cover the money and date rules, invoice numbering, the data file,
+the Excel layout (read back cell by cell, including that every cell is
+centred), the PDF (text checked with `pdftotext` when it's installed),
+keeping records, the controller, the screens, the CLI's arguments and output
+(including older releases' output), the Proton uploader against a fake
+`proton-drive` (so no account is needed), upload retries, backups and
+restore, people and their rates, analytics, the move from the app's old data
+folder, the build self-test, the SBOM, the package names, the invoice layout
+against INV-000039 and invoice locking (drafts, issuing, credit notes,
+numbers, file checks, moving old data).
 
 Set `MONTHTALLY_REQUIRE_PDFTOTEXT=1` to make a missing `pdftotext` fail the
 run instead of skipping the PDF text checks (CI does this).
@@ -375,6 +424,7 @@ lib/src/models.dart                 settings, clients, time entries, invoices
 lib/src/billing.dart                totals, numbering, dates, file names
 lib/src/locking.dart                snapshots, file hashes, moving old data
 lib/src/analytics.dart              numbers for the Analytics page
+lib/src/backups.dart                dated local backups of the data file, restore
 lib/src/store.dart                  JSON data file
 lib/src/app_controller.dart         make files, upload, save
 lib/src/export/timesheet_xlsx.dart  Excel timesheet
@@ -388,10 +438,18 @@ tool/sbom.dart                      CycloneDX SBOM for a build
 tool/self_test_installed.sh         self-test of an installed package
 packaging/                          .deb, Arch package, desktop entry, icon
 .github/workflows/                  CI (tests), build (self-test, SBOM), release (on a tag)
-lib/src/ui/                         screens (theme.dart: the look; people_section.dart: Settings > People)
+lib/src/ui/                         screens (theme.dart: the look; people_section.dart and
+                                    backups_section.dart: parts of Settings)
 assets/fonts/                       Ubuntu font (Ubuntu Font Licence 1.0)
 docs/screenshots/                   README pictures (made-up data)
 ```
+
+## Security and contributing
+
+- [SECURITY.md](SECURITY.md): what the app keeps and sends, and how to
+  report a security problem privately.
+- [CONTRIBUTING.md](CONTRIBUTING.md): branches, tests and how a release is
+  made.
 
 ## Licence
 

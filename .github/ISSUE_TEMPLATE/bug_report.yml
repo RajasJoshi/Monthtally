@@ -2,6 +2,11 @@ name: Bug report
 description: Something in Monthtally doesn't work as it should
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out real client names, invoices and your data file; made-up data is enough.
+        For a security problem, see SECURITY.md instead of opening an issue.
   - type: textarea
     id: what
     attributes:
@@ -27,7 +32,7 @@ body:
     id: version
     attributes:
       label: Monthtally version
-      placeholder: 1.0.0
+      placeholder: 1.4.0
   - type: input
     id: cli
     attributes:
