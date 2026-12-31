@@ -3,7 +3,7 @@
 All notable changes to Monthtally. Versions follow `version:` in
 `pubspec.yaml`; a `v<version>` tag builds a draft release.
 
-## 1.4.0 (unreleased)
+## 1.4.0 (2026-12-31)
 
 ### Backups
 - Each time Monthtally starts, it keeps a dated copy of the data file in a
