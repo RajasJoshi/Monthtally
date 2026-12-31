@@ -439,6 +439,8 @@ class InvoiceRecord {
     this.creditFor = '',
     this.creditedBy = '',
     this.migrated = false,
+    this.imported = false,
+    this.importedFrom = '',
   })  : issueDate = dateOnly(issueDate),
         dueDate = dateOnly(dueDate);
 
@@ -483,6 +485,14 @@ class InvoiceRecord {
   /// moved your data to the new format, from the data at that time.
   bool migrated;
 
+  /// Made before Monthtally (e.g. in Zoho) and imported: issued and locked,
+  /// with the original PDF kept, and no snapshot, so it can't be made again
+  /// or get a credit note from the app.
+  bool imported;
+
+  /// The name of the file it was imported from.
+  String importedFrom;
+
   bool get isDraft => status == InvoiceStatus.draft;
   bool get isIssued => status == InvoiceStatus.issued;
   bool get isCreditNote => kind == InvoiceKind.creditNote;
@@ -512,6 +522,8 @@ class InvoiceRecord {
         'creditFor': creditFor,
         'creditedBy': creditedBy,
         'migrated': migrated,
+        if (imported) 'imported': true,
+        if (imported) 'importedFrom': importedFrom,
       };
 
   factory InvoiceRecord.fromJson(Map<String, Object?> j) {
@@ -539,6 +551,8 @@ class InvoiceRecord {
       creditFor: j['creditFor'] as String? ?? '',
       creditedBy: j['creditedBy'] as String? ?? '',
       migrated: j['migrated'] as bool? ?? false,
+      imported: j['imported'] as bool? ?? false,
+      importedFrom: j['importedFrom'] as String? ?? '',
     );
   }
 }
@@ -560,7 +574,9 @@ class AppData {
   /// when the app loads them (see `locking.dart`).
   /// 3: other people (Settings.people), each entry's person and per-person
   /// rates on clients. Older files need no change: their entries are yours.
-  static const formatVersion = 3;
+  /// 4: imported invoices (InvoiceRecord.imported). Older files need no
+  /// change; the bump only stops an older app from opening the file.
+  static const formatVersion = 4;
 
   /// The format version of the file this was read from.
   int loadedFormatVersion = formatVersion;

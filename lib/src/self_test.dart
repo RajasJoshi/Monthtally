@@ -8,6 +8,8 @@ import 'app_controller.dart';
 import 'backups.dart';
 import 'billing.dart';
 import 'export/invoice_pdf.dart';
+import 'import/invoice_import.dart';
+import 'import/timesheet_import.dart';
 import 'locking.dart';
 import 'models.dart';
 import 'store.dart';
@@ -128,6 +130,13 @@ Future<List<String>> runSelfChecks(AppController c, Directory out) async {
   );
   final users = [for (var i = 1; i < sheet.maxRows; i++) sheet.row(i)[2]?.value?.toString()];
   check(users.contains('Sample') && users.contains('Helper'), 'timesheet shows each person');
+
+  final read = readInvoicePdf(pdfBytes, fileName: p.basename(r.invoicePath));
+  check(read.number == r.number && read.total == r.total && read.billTo == client.name,
+      'import reads the invoice PDF back');
+  final rows = readTimesheetXlsx(xlsx.readAsBytesSync()).rows;
+  check(rows.length == 3 && rows.fold<double>(0, (s, x) => s + x.hours) == 11.5,
+      'import reads the Excel timesheet back');
 
   final files = await c.checkFiles(r);
   check(files.pdf == FileCheck.ok && files.timesheet == FileCheck.ok,

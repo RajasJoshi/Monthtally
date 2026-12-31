@@ -374,6 +374,10 @@ class _TimesheetPageState extends State<TimesheetPage> {
     final upload = invoice.uploadedAt == null
         ? 'Not uploaded yet.'
         : 'Uploaded ${formatDate(invoice.uploadedAt!)}.';
+    if (invoice.imported) {
+      return '${invoice.number} imported (${formatMoney(invoice.total, invoice.currency)}), '
+          'issued ${formatDate(invoice.issueDate)}, locked. $upload$before';
+    }
     return '${invoice.number} issued ${formatDate(invoice.issueDate)}, due '
         '${formatDate(invoice.dueDate)}, locked. $upload$before';
   }
@@ -427,6 +431,9 @@ class _InvoiceStatus extends StatelessWidget {
     }
     if (r.uploadedAt != null) {
       return StatusChip('${r.number} uploaded', tone: StatusTone.success, icon: Icons.cloud_done_outlined);
+    }
+    if (r.imported) {
+      return StatusChip('${r.number} imported', tone: StatusTone.neutral, icon: Icons.history);
     }
     return StatusChip('${r.number} issued', tone: StatusTone.info, icon: Icons.lock_outline);
   }

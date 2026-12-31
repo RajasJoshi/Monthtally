@@ -8,6 +8,9 @@ import 'backups.dart';
 import 'billing.dart';
 import 'export/invoice_pdf.dart';
 import 'export/timesheet_xlsx.dart';
+import 'import/import_plan.dart';
+import 'import/invoice_import.dart';
+import 'import/timesheet_import.dart';
 import 'locking.dart';
 import 'models.dart';
 import 'store.dart';
@@ -135,7 +138,7 @@ class AppController extends ChangeNotifier {
 
   /// Moves an older data file to the current format, keeping a copy of the
   /// old file (`<data file>.v1`, `.v2`) first. Version 2 to 3 (other
-  /// people) changes nothing in the data: every existing entry is yours.
+  /// people) and 3 to 4 (imported invoices) change nothing in the data.
   Future<void> _moveToCurrentFormat() async {
     final from = data.loadedFormatVersion;
     await store.keepCopy('.v$from');
@@ -472,6 +475,10 @@ class AppController extends ChangeNotifier {
     final client = clientById(clientId);
     if (client == null) throw StateError('Client not found');
     final existing = invoiceFor(clientId, period);
+    if (existing != null && existing.imported) {
+      throw StateError('${existing.number} was imported for ${period.label} and is locked, '
+          'so Monthtally doesn\'t make an invoice for that month.');
+    }
     if (existing != null && existing.isIssued) {
       throw StateError('${existing.number} is issued and locked. To change it, make a '
           'credit note for it on the Invoices page, then a new invoice for ${period.label}.');
@@ -615,7 +622,9 @@ class AppController extends ChangeNotifier {
   Future<InvoiceRecord> creditNote(InvoiceRecord invoice, {String reason = ''}) async {
     final snap = snapshotOf(invoice);
     if (!invoice.isIssued || invoice.isCreditNote || snap == null) {
-      throw StateError('Only an issued invoice can get a credit note.');
+      throw StateError(invoice.imported
+          ? '${invoice.number} was imported, so Monthtally can\'t make a credit note for it.'
+          : 'Only an issued invoice can get a credit note.');
     }
     if (invoice.creditedBy.isNotEmpty) {
       throw StateError('${invoice.number} is already cancelled by ${invoice.creditedBy}.');
@@ -666,7 +675,7 @@ class AppController extends ChangeNotifier {
 
     return (
       pdf: await one(r.invoicePath, r.pdfSha256),
-      timesheet: r.isCreditNote
+      timesheet: r.isCreditNote || r.timesheetPath.isEmpty
           ? FileCheck.ok
           : await one(r.timesheetPath, r.timesheetSha256),
     );
@@ -679,6 +688,10 @@ class AppController extends ChangeNotifier {
   /// changed file is first moved to `superseded/`. Returns what it did.
   Future<List<String>> restoreFiles(InvoiceRecord r) async {
     final snap = snapshotOf(r);
+    if (r.imported) {
+      throw StateError('${r.number} was imported, so Monthtally can\'t make its PDF again. '
+          'Put the original file back at ${r.invoicePath}.');
+    }
     if (!r.isIssued || snap == null) throw StateError('${r.number} is not issued.');
     final check = await checkFiles(r);
     final done = <String>[];
@@ -770,17 +783,25 @@ class AppController extends ChangeNotifier {
     if (!record.isIssued) {
       throw UploadException('${record.number} is a draft. Issue it before uploading.');
     }
-    final files = [if (!record.isCreditNote) record.timesheetPath, record.invoicePath];
+    final files = [
+      if (!record.isCreditNote && record.timesheetPath.isNotEmpty) record.timesheetPath,
+      record.invoicePath,
+    ];
     for (final f in files) {
       if (!await File(f).exists()) {
-        throw UploadException('${p.basename(f)} is missing. Use "Restore files" on the '
-            'Invoices page to make it again from the record.');
+        throw UploadException(record.imported
+            ? '${p.basename(f)} is missing. Put the original imported file back at $f.'
+            : '${p.basename(f)} is missing. Use "Restore files" on the '
+                'Invoices page to make it again from the record.');
       }
     }
     final check = await checkFiles(record);
     if (check.pdf == FileCheck.changed || check.timesheet == FileCheck.changed) {
-      throw UploadException('A file of ${record.number} has changed since it was issued. '
-          'Use "Restore files" on the Invoices page to put back the issued version.');
+      throw UploadException(record.imported
+          ? 'The PDF of ${record.number} has changed since it was imported. Put the '
+              'original file back at ${record.invoicePath}.'
+          : 'A file of ${record.number} has changed since it was issued. '
+              'Use "Restore files" on the Invoices page to put back the issued version.');
     }
     final client = snapshotOf(record)?.client ?? clientById(record.clientId);
     if (client == null) {
@@ -837,5 +858,225 @@ class AppController extends ChangeNotifier {
       notifyListeners();
     }
     return result;
+  }
+
+  // ---- Import of old timesheets and invoices ----
+
+  /// Reads an old Excel timesheet for the import preview, with a guess at
+  /// the client and at who each User-column name is.
+  Future<TimesheetImport> readTimesheetForImport(String path) async {
+    final read = readTimesheetXlsx(await File(path).readAsBytes());
+    return TimesheetImport(
+      path: path,
+      read: read,
+      clientId: guessClientForTimesheet(data.clients, read),
+      people: {for (final u in read.users) u: guessPerson(settings, u)},
+    );
+  }
+
+  /// Reads an old invoice PDF for the import preview, with a guess at the
+  /// client from its "Bill To" name. Currency falls back to the client's.
+  Future<InvoiceImport> readInvoiceForImport(String path) async {
+    final bytes = await File(path).readAsBytes();
+    final i = InvoiceImport(
+        path: path, bytes: bytes, read: readInvoicePdf(bytes, fileName: p.basename(path)));
+    i.clientId = guessClientByName(data.clients, i.read.billTo);
+    final client = i.clientId == null ? null : clientById(i.clientId!);
+    if (i.currency.isEmpty && client != null) i.currency = client.currency;
+    i.dueDate ??= i.issueDate == null ? null : dueDateFor(i.issueDate!, settings.paymentTermsDays);
+    i.include = invoiceProblems(i).isEmpty && invoiceWarnings(i).isEmpty;
+    return i;
+  }
+
+  /// How many rows of [t] are already in Monthtally, as it stands now.
+  int importDuplicates(TimesheetImport t) {
+    final clientId = t.clientId;
+    if (clientId == null) return 0;
+    final counts = countEntries(data.entries.where((e) => e.clientId == clientId));
+    var dupes = 0;
+    for (final r in t.rows) {
+      final pid = t.people[r.user] ?? '';
+      if (pid.startsWith(newPersonPrefix)) continue;
+      final k = entryKey(clientId, r.date, pid, r.project, r.activity, r.comment, r.hours);
+      final n = counts[k] ?? 0;
+      if (n > 0) {
+        counts[k] = n - 1;
+        dupes++;
+      }
+    }
+    return dupes;
+  }
+
+  /// What stops an invoice from being imported.
+  List<String> invoiceProblems(InvoiceImport i) {
+    final number = i.number.trim();
+    return [
+      if (number.isEmpty) 'It needs an invoice number.',
+      if (number.isNotEmpty && invoiceByNumber(number) != null)
+        '$number is already in Monthtally.',
+      if (i.clientId == null || clientById(i.clientId!) == null) 'Pick the client.',
+      if (i.period == null) 'Pick the month it bills.',
+      if (i.issueDate == null) 'It needs the invoice date.',
+      if (i.total == null || i.total! <= 0) 'It needs the total.',
+      if (checkCurrencyCode(i.currency) != null) 'The currency should be a code such as INR.',
+    ];
+  }
+
+  /// What to look at before importing an invoice (it can still be ticked).
+  List<String> invoiceWarnings(InvoiceImport i) {
+    final out = <String>[...i.read.warnings];
+    if (i.read.looksLikeCreditNote) {
+      out.add('This looks like a credit note. It would be added as an invoice.');
+    }
+    final clientId = i.clientId;
+    final period = i.period;
+    if (clientId != null && period != null) {
+      final existing = invoiceFor(clientId, period);
+      if (existing != null) {
+        out.add('${period.label} already has ${existing.number} for this client.');
+      }
+      final hours = i.read.hours;
+      if (hours != null) {
+        final logged = round2(entriesFor(clientId, period).fold<double>(0, (s, e) => s + e.hours));
+        if (logged > 0 && logged != hours) {
+          out.add('The invoice says ${formatHours(hours)} hours; '
+              '${formatHours(logged)} are logged for ${period.label}.');
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Saves what the preview ticked: hours from timesheets (skipping rows
+  /// that are already there), new people, projects and activities, and
+  /// invoices as imported, locked records with their PDF copied into the
+  /// invoices folder. A backup of the data file is made first.
+  Future<ImportSummary> applyImport(
+      List<TimesheetImport> timesheets, List<InvoiceImport> invoices) async {
+    if (loadError != null) {
+      throw StateError('Not imported: the data file could not be read ($loadError).');
+    }
+    final sheets = timesheets.where((t) => t.include).toList();
+    final bills = invoices.where((i) => i.include).toList();
+    for (final t in sheets) {
+      if (t.clientId == null || clientById(t.clientId!) == null) {
+        throw StateError('Pick the client for ${t.fileName}.');
+      }
+    }
+    final numbers = <String>{};
+    for (final i in bills) {
+      final problems = invoiceProblems(i);
+      if (problems.isNotEmpty) throw StateError('${i.fileName}: ${problems.first}');
+      if (!numbers.add(i.number.trim())) {
+        throw StateError('${i.number.trim()} is picked twice.');
+      }
+    }
+    if (backups != null) {
+      try {
+        await backups!.backUp();
+      } catch (e) {
+        throw StateError('Not imported: the backup before the import failed ($e).');
+      }
+    }
+
+    final summary = ImportSummary();
+    final created = <String, String>{}; // lower-case name -> new person id
+    final counts = countEntries(data.entries);
+    for (final t in sheets) {
+      final client = clientById(t.clientId!)!;
+      for (final r in t.rows) {
+        final choice = t.people[r.user] ?? '';
+        if (choice.startsWith(newPersonPrefix)) {
+          final name = choice.substring(newPersonPrefix.length).trim();
+          final key = name.toLowerCase();
+          if (!created.containsKey(key)) {
+            Person? same;
+            for (final x in settings.people) {
+              if (x.name.toLowerCase() == key) same = x;
+            }
+            if (same != null) {
+              created[key] = same.id;
+            } else {
+              final x = Person(name: name);
+              settings.people.add(x);
+              created[key] = x.id;
+              summary.newPeople.add(name);
+            }
+          }
+        }
+        final pid = personIdFor(choice, created);
+        final k = entryKey(client.id, r.date, pid, r.project, r.activity, r.comment, r.hours);
+        final n = counts[k] ?? 0;
+        if (n > 0) {
+          counts[k] = n - 1;
+          summary.duplicates++;
+          continue;
+        }
+        final project = r.project.trim(), activity = r.activity.trim();
+        if (project.isNotEmpty && !client.projects.contains(project)) {
+          summary.newProjects.add(project);
+        }
+        if (activity.isNotEmpty && !settings.activities.contains(activity)) {
+          summary.newActivities.add(activity);
+        }
+        final e = TimeEntry(
+          clientId: client.id,
+          date: r.date,
+          hours: r.hours,
+          description: r.comment.trim(),
+          project: project,
+          activity: activity,
+          personId: pid,
+        );
+        data.entries.add(e);
+        _remember(e);
+        summary.entries++;
+      }
+    }
+
+    for (final i in bills) {
+      final client = clientById(i.clientId!)!;
+      final period = i.period!;
+      final number = i.number.trim();
+      var path = outputFilesFor(outputDir, period, client, number).invoice;
+      final hash = sha256Hex(i.bytes);
+      final file = File(path);
+      if (await file.exists() && await sha256OfFile(path) != hash) {
+        // Something else is already there: keep it, and copy next to it.
+        var n = 1;
+        do {
+          path = p.join(p.dirname(path),
+              '${safeFileName(number)} (imported${n == 1 ? '' : ' $n'}).pdf');
+          n++;
+        } while (await File(path).exists() && await sha256OfFile(path) != hash);
+      }
+      if (!await File(path).exists()) {
+        await Directory(p.dirname(path)).create(recursive: true);
+        await _writeAtomic(path, i.bytes);
+      }
+      final issue = dateOnly(i.issueDate!);
+      data.invoices.add(InvoiceRecord(
+        number: number,
+        clientId: client.id,
+        year: period.year,
+        month: period.month,
+        issueDate: issue,
+        dueDate: i.dueDate ?? dueDateFor(issue, settings.paymentTermsDays),
+        currency: i.currency.trim().toUpperCase(),
+        total: round2(i.total!),
+        timesheetPath: '',
+        invoicePath: path,
+        status: InvoiceStatus.issued,
+        issuedAt: issue,
+        pdfSha256: hash,
+        imported: true,
+        importedFrom: i.fileName,
+      ));
+      summary.invoices++;
+    }
+    if (summary.entries > 0 || summary.invoices > 0 || summary.newPeople.isNotEmpty) {
+      await _save();
+    }
+    return summary;
   }
 }

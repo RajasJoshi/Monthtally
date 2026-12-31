@@ -214,7 +214,7 @@ void main() {
       expect(c.entriesFor('client1', nov).where((e) => e.personId == a.id), hasLength(hers));
     });
 
-    test('a format 2 file moves to format 3 with nothing changed and a .v2 copy kept', () async {
+    test('a format 2 file moves to the current format with nothing changed and a .v2 copy kept', () async {
       final v2 = c.data.toJson()..['formatVersion'] = 2;
       final old = MemoryStore.raw(jsonEncode(v2));
       final m = controller(old);
@@ -222,7 +222,7 @@ void main() {
       expect(old.copies.keys, ['.v2']);
       expect(m.startupNotice, isNull);
       expect(m.data.entries.every((e) => e.personId.isEmpty), isTrue);
-      expect((await old.load()).loadedFormatVersion, 3);
+      expect((await old.load()).loadedFormatVersion, AppData.formatVersion);
       expect(InvoiceTotals.compute(m.clientById('client1')!, m.entriesFor('client1', nov)).total, 5040);
     });
   });
