@@ -22,6 +22,24 @@ All notable changes to Monthtally. Versions follow `version:` in
   sends the same files again, without making them again. Sign-in, tool,
   folder and full-Drive problems aren't retried.
 
+### Import
+- **Invoices > Import old files** brings in old Excel timesheets as hours
+  and old invoice PDFs (Zoho Invoice's or Monthtally's) as issued, locked
+  records marked Imported, with the PDF kept unchanged. A preview shows
+  each file first: pick the client, say who each User name is (you, a
+  person, or a new person), leave out rows, and correct the invoice number,
+  dates, month, currency and total read from the PDF. A backup is made
+  before anything is saved.
+- Rows already in Monthtally are skipped, so a month imported twice adds
+  nothing. An invoice number already in Monthtally can't be imported again;
+  a month that already has an invoice is left unticked until you look.
+- Imported invoice numbers are never handed out again; the next invoice
+  number doesn't change. Imported invoices get no credit note and the month
+  can't be invoiced again. Imported hours and invoices count in Analytics.
+- Data format 4 (adds the Imported mark). The first start keeps a copy of
+  the old data file ending in `.v3`. Invoice PDF and Excel output are
+  unchanged.
+
 ### Docs
 - README rewritten around every feature, with new screenshots (made-up
   data). New SECURITY.md and CONTRIBUTING.md; issue and PR templates ask

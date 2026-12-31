@@ -93,6 +93,16 @@ Future<void> checkAndRestoreFiles(
       };
   final bad = [check.pdf, check.timesheet]
       .any((f) => f == FileCheck.changed || f == FileCheck.missing);
+  if (r.imported) {
+    showMessage(
+        context,
+        check.pdf == FileCheck.ok
+            ? 'The PDF of ${r.number} is exactly as imported.'
+            : 'The PDF of ${r.number} is ${word(check.pdf)}. It was imported, so Monthtally '
+                'can\'t make it again: put the original file back at ${r.invoicePath}.',
+        error: check.pdf != FileCheck.ok);
+    return;
+  }
   if (!bad) {
     showMessage(context, 'The files of ${r.number} are exactly as issued.');
     return;

@@ -8,10 +8,13 @@ import 'package:monthtally/src/locking.dart';
 import 'package:monthtally/src/models.dart';
 import 'package:monthtally/src/store.dart';
 import 'package:monthtally/src/ui/home.dart';
+import 'package:monthtally/src/ui/import_dialog.dart';
 import 'package:monthtally/src/upload/uploader.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import 'helpers.dart';
+import 'import_test.dart' show oldTimesheet, zohoStylePdf;
 
 class ToolOnlyUploader implements DriveUploader {
   ToolOnlyUploader(this.tool);
@@ -411,5 +414,53 @@ void main() {
     expect(find.text('Upload failed'), findsOneWidget);
     expect(find.text('Upload failed: Network is unreachable'), findsOneWidget);
     expect(find.byTooltip('Retry upload'), findsOneWidget);
+  });
+
+  testWidgets('the import preview shows each file and saves what is ticked', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('mt_import_ui');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final globex = Client(id: 'g', name: 'Globex Systems', hourlyRate: 480, projects: ['Portal']);
+    final c = await pump(tester, AppData(
+        clients: [globex],
+        settings: Settings(business: sampleBusiness(), nextInvoiceNumber: 12, outputDir: dir.path)));
+    await tester.tap(find.text('Invoices').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Import old files'), findsOneWidget);
+
+    final sheetPath = p.join(dir.path, 'Timesheet_September_2025.xlsx');
+    final pdfPath = p.join(dir.path, 'INV-000012.pdf');
+    File(sheetPath).writeAsBytesSync(oldTimesheet());
+    File(pdfPath).writeAsBytesSync(zohoStylePdf());
+    final sheet = (await tester.runAsync(() => c.readTimesheetForImport(sheetPath)))!;
+    final bill = (await tester.runAsync(() => c.readInvoiceForImport(pdfPath)))!;
+
+    final context = tester.element(find.text('Invoices').first);
+    showDialog<void>(
+        context: context,
+        builder: (_) => ImportPreviewDialog(controller: c, timesheets: [sheet], invoices: [bill]));
+    await tester.pumpAndSettle();
+    expect(find.text('Timesheet_September_2025.xlsx'), findsOneWidget);
+    expect(find.text('Sheet1: 3 rows, 10 hours, September 2025'), findsOneWidget);
+    expect(find.text('User "Dana Lee" is'), findsOneWidget);
+    expect(find.text('New person: Dana Lee'), findsOneWidget);
+    expect(find.text('INV-000012.pdf'), findsOneWidget);
+    expect(find.text('Bill to Globex Systems, 25 hours'), findsOneWidget);
+    expect(find.textContaining('your next new invoice is INV-000013'), findsOneWidget);
+
+    // Fix the total read from the PDF, then import.
+    await tester.enterText(find.widgetWithText(TextField, 'Total'), '12,500.00');
+    await tester.pump();
+    await tester.tap(find.text('Import 2 files'));
+    for (var k = 0; k < 50 && find.byType(ImportPreviewDialog).evaluate().isNotEmpty; k++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(ImportPreviewDialog), findsNothing);
+    expect(c.data.entries, hasLength(3));
+    expect(c.invoiceByNumber('INV-000012')!.total, 12500);
+    expect(find.text('Imported'), findsOneWidget);
+    expect(find.textContaining('Imported from INV-000012.pdf'), findsOneWidget);
+    expect(find.byTooltip('Open Excel timesheet'), findsNothing);
   });
 }

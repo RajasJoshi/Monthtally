@@ -30,6 +30,9 @@ Proton Drive. A desktop app for Linux, macOS and Windows.
   hiccups, and offers **Retry upload** when it still fails.
 - **Backups:** a dated copy of your data file each time the app starts, the
   newest 30 kept, on your computer only, with Restore in Settings.
+- **Import:** bring in old Excel timesheets as hours and old invoice PDFs
+  (from Zoho Invoice, say) as locked records, after a preview where you can
+  fix anything read wrongly. They count in Analytics.
 
 Everything stays on your computer: one data file, no server, no account
 other than your Proton one, no tracking.
@@ -42,6 +45,7 @@ other than your Proton one, no tracking.
 | ![A client and its projects](docs/screenshots/client.png) | ![Settings: People, each with a rate per client](docs/screenshots/people.png) |
 | ![Settings: Backups, with Restore](docs/screenshots/backups.png) | ![Dark mode](docs/screenshots/timesheet-dark.png) |
 | ![The PDF invoice](docs/screenshots/invoice-pdf.png) | ![The Excel timesheet](docs/screenshots/timesheet-xlsx.png) |
+| ![Importing an old timesheet and invoice](docs/screenshots/import.png) | |
 
 The screenshots use made-up sample data.
 
@@ -55,6 +59,7 @@ The screenshots use made-up sample data.
 - [Invoice locking](#invoice-locking)
 - [Keeping records](#keeping-records)
 - [Backups](#backups)
+- [Importing old timesheets and invoices](#importing-old-timesheets-and-invoices)
 - [Where your data is](#where-your-data-is)
 - [Proton Drive CLI](#proton-drive-cli)
 - [Tests](#tests)
@@ -281,6 +286,48 @@ The backups protect against a mistake or a damaged data file, not against
 losing the computer: your invoices and timesheets are in Proton Drive, and
 you can copy the `backups` folder anywhere you like.
 
+## Importing old timesheets and invoices
+
+**Invoices > Import old files** takes old Excel timesheets (`.xlsx`) and
+old invoice PDFs, several at a time. Nothing is saved until you press
+**Import** in the preview, and a backup of your data is made first.
+
+**Timesheets** in the same layout as Monthtally's (Project, Date, User,
+Activity, Comment, Hours, in any order; Name, Task, Description or Hrs also
+work, with the header in any of the first ten rows) come in as hours. The
+preview shows each file's rows and months and lets you:
+
+- pick the client (guessed from the projects),
+- say who each name in the User column is: you, one of your people, or a
+  new person (billed at the client's rate until you set theirs),
+- untick rows to leave out.
+
+Dates can be date cells or text such as `03/11/2026` (day first) or
+`3 Nov 2026`; hours can be `7.5` or `7:30`. Rows with no date, like the
+total, are skipped. New projects and activities join your lists. A row that
+is already in Monthtally (same client, date, person, project, activity,
+comment and hours) is skipped, so importing a month twice adds nothing.
+
+**Invoices** are kept as they are, not made again. Monthtally reads the
+number, invoice and due dates, Bill To, the month from the subject, the
+total and currency, and the hours, and shows them in the preview to check
+and correct. The PDF is copied unchanged to
+`<invoices folder>/<client>/<yyyy-MM>/<number>.pdf` (a different file
+already there is kept, and the copy gets "(imported)" in its name). The
+record is issued, locked and marked **Imported**: it has no credit note and
+can't be made again, its number is never handed out again, and the month
+can't get a new invoice. Your next invoice number doesn't change. An
+invoice number that is already in Monthtally can't be imported twice, and
+a month that already has an invoice is left unticked until you look.
+
+Imported hours and invoices count in Analytics like any others. Imported
+invoices can be uploaded to Proton Drive (the PDF only). To undo an import,
+restore the backup made just before it (Settings > Backups).
+
+The reader works on text PDFs such as Zoho Invoice's and Monthtally's own;
+for a scanned PDF it takes the number from the file name and leaves the rest
+for you to fill in.
+
 ## Where your data is
 
 One JSON file, `monthtally_data.json`, in the app's support folder. Settings
@@ -305,7 +352,8 @@ files in `Documents/Invoices` stay where they are.
 **Format changes.** When a new version changes the data file's format, the
 first start keeps a copy of the old file next to it, ending in `.v1`, `.v2`
 and so on. Format 3 added people; nothing in older data changes, and all
-existing hours stay yours.
+existing hours stay yours. Format 4 added the Imported mark on invoices; nothing in
+older data changes.
 
 ## Proton Drive CLI
 
@@ -359,7 +407,8 @@ centred), the PDF (text checked with `pdftotext` when it's installed),
 keeping records, the controller, the screens, the CLI's arguments and output
 (including older releases' output), the Proton uploader against a fake
 `proton-drive` (so no account is needed), upload retries, backups and
-restore, people and their rates, analytics, the move from the app's old data
+restore, people and their rates, analytics, importing old timesheets and
+invoice PDFs (made at test time, never real ones), the move from the app's old data
 folder, the build self-test, the SBOM, the package names, the invoice layout
 against INV-000039 and invoice locking (drafts, issuing, credit notes,
 numbers, file checks, moving old data).
@@ -372,7 +421,8 @@ run instead of skipping the PDF text checks (CI does this).
 
 A built or installed app checks itself when started with `MONTHTALLY_SELF_TEST` set to an
 empty folder: it loads its bundled fonts, logs made-up hours, writes and
-reads back a timesheet, an invoice and its data file, opens its window and
+reads back a timesheet, an invoice (also with the import reader) and its
+data file, opens its window and
 draws a frame, writes `self-test.json` and exits (0 if every check passed).
 Everything stays inside that folder and nothing is uploaded.
 
@@ -425,6 +475,8 @@ lib/src/billing.dart                totals, numbering, dates, file names
 lib/src/locking.dart                snapshots, file hashes, moving old data
 lib/src/analytics.dart              numbers for the Analytics page
 lib/src/backups.dart                dated local backups of the data file, restore
+lib/src/import/                     old timesheets (.xlsx) and invoice PDFs: reading
+                                    (pdf_text.dart is a small PDF text reader), matching
 lib/src/store.dart                  JSON data file
 lib/src/app_controller.dart         make files, upload, save
 lib/src/export/timesheet_xlsx.dart  Excel timesheet

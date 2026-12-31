@@ -7,6 +7,7 @@ import '../app_controller.dart';
 import '../billing.dart';
 import '../models.dart';
 import 'common.dart';
+import 'import_dialog.dart';
 import 'invoice_actions.dart';
 import 'upload_flow.dart';
 
@@ -20,6 +21,9 @@ class InvoicesPage extends StatelessWidget {
         : 'uploaded ${formatDate(r.uploadedAt!)} to ${r.uploadedTo}';
     if (r.isDraft) return 'Draft, not issued';
     if (r.isCreditNote) return 'Credit note for ${r.creditFor}, $upload';
+    if (r.imported) {
+      return 'Imported from ${r.importedFrom}, issued ${formatDate(r.issueDate)}, locked, $upload';
+    }
     final issued = 'Issued ${formatDate(r.issueDate)}${r.migrated ? ' (before locking)' : ''}';
     if (r.creditedBy.isNotEmpty) return '$issued, cancelled by ${r.creditedBy}';
     return '$issued, locked, $upload';
@@ -35,6 +39,9 @@ class InvoicesPage extends StatelessWidget {
     if (r.creditedBy.isNotEmpty) {
       return const StatusChip('Cancelled', tone: StatusTone.muted, icon: Icons.block);
     }
+    if (r.imported && r.uploadedAt == null) {
+      return const StatusChip('Imported', tone: StatusTone.neutral, icon: Icons.history);
+    }
     if (r.uploadedAt != null) {
       return const StatusChip('Uploaded', tone: StatusTone.success, icon: Icons.cloud_done_outlined);
     }
@@ -48,11 +55,21 @@ class InvoicesPage extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Invoices')),
+      appBar: AppBar(title: const Text('Invoices'), actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: OutlinedButton.icon(
+            onPressed: () => pickAndImport(context, c),
+            icon: const Icon(Icons.file_download_outlined),
+            label: const Text('Import old files'),
+          ),
+        ),
+      ]),
       body: invoices.isEmpty
           ? const EmptyState(
               icon: Icons.receipt_long_outlined,
-              message: 'No invoices yet. Make one from the Timesheet page.')
+              message: 'No invoices yet. Make one from the Timesheet page, or import '
+                  'your old timesheets and invoices.')
           : ListView.builder(
               padding: const EdgeInsets.only(bottom: 24),
               itemCount: invoices.length,
@@ -117,7 +134,7 @@ class InvoicesPage extends StatelessWidget {
                             icon: const Icon(Icons.picture_as_pdf_outlined),
                             onPressed: missing ? null : () => openWithSystem(r.invoicePath),
                           ),
-                          if (!r.isCreditNote)
+                          if (!r.isCreditNote && r.timesheetPath.isNotEmpty)
                             IconButton(
                               tooltip: 'Open Excel timesheet',
                               icon: const Icon(Icons.table_chart_outlined),
@@ -158,12 +175,13 @@ class InvoicesPage extends StatelessWidget {
                             itemBuilder: (_) => [
                               if (r.isDraft)
                                 const PopupMenuItem(value: 'discard', child: Text('Discard draft')),
-                              if (r.isIssued && !r.isCreditNote && r.creditedBy.isEmpty)
+                              if (r.isIssued && !r.isCreditNote && !r.imported && r.creditedBy.isEmpty)
                                 const PopupMenuItem(
                                     value: 'credit', child: Text('Make a credit note…')),
                               if (r.isIssued)
-                                const PopupMenuItem(
-                                    value: 'check', child: Text('Check and restore files')),
+                                PopupMenuItem(
+                                    value: 'check',
+                                    child: Text(r.imported ? 'Check file' : 'Check and restore files')),
                             ],
                           ),
                         ]),
